@@ -14,10 +14,40 @@ use std::time::Instant;
 fn grid() -> [Car; 2] {
     [Car::new(-2.), Car::new(2.)]
 }
+fn race_click(
+    (x, y): (i32, i32),
+    (w, h): (u32, u32),
+    split: bool,
+    paused: bool,
+    finished: bool,
+) -> Option<K> {
+    if w < 2 || h < 2 {
+        return None;
+    }
+    let scale = 720. / h as f32;
+    let width = (w / if split { 2 } else { 1 }) as f32 * scale;
+    let x = (x as f32 * scale) % width;
+    let y = y as f32 * scale;
+    if !finished && !paused {
+        return (x > width - 55. && y < 52.).then_some(K::P);
+    }
+    let size = (width / 520.).min(1.);
+    let u = (x - width * 0.5) / size + 210.;
+    if !(279.0..331.).contains(&y) || !(0.0..420.).contains(&u) || u % 140. >= 134. {
+        return None;
+    }
+    let keys = if finished {
+        [K::R, K::N, K::Escape]
+    } else {
+        [K::P, K::R, K::Escape]
+    };
+    Some(keys[(u / 140.) as usize])
+}
 fn main() -> Result<(), String> {
-    let reel = std::env::args().any(|a| a == "--reel");
+    let tour = std::env::args().any(|a| a == "--tour");
+    let reel = tour || std::env::args().any(|a| a == "--reel");
     let mut frame = 0;
-    let mut recording = if reel {
+    let mut recording = if reel && !tour {
         Some(std::fs::File::create("target/motor.f32").unwrap())
     } else {
         None
@@ -29,16 +59,26 @@ fn main() -> Result<(), String> {
     attr.set_context_profile(GLProfile::Core);
     attr.set_context_version(3, 3);
     attr.set_depth_size(24);
-    let window = video
-        .window(
-            "Driftroads 3D",
-            if reel { 960 } else { 1280 },
-            if reel { 540 } else { 720 },
-        )
-        .opengl()
-        .resizable()
-        .position_centered()
-        .build()
+    let make_window = || {
+        video
+            .window(
+                "Driftroads 3D",
+                if reel { 960 } else { 1280 },
+                if reel { 540 } else { 720 },
+            )
+            .opengl()
+            .resizable()
+            .position_centered()
+            .build()
+    };
+    attr.set_multisample_buffers(1);
+    attr.set_multisample_samples(4);
+    let window = make_window()
+        .or_else(|_| {
+            attr.set_multisample_buffers(0);
+            attr.set_multisample_samples(0);
+            make_window()
+        })
         .map_err(|e| e.to_string())?;
     let _context = window.gl_create_context()?;
     let _ = video.gl_set_swap_interval(1);
@@ -60,12 +100,27 @@ fn main() -> Result<(), String> {
     let mut last = Instant::now();
     let mut acc = 0.;
     let mut steering = [0f32; 2];
-    let preview = std::env::args()
-        .nth(1)
-        .filter(|v| matches!(v.as_str(), "--menu" | "--split" | "--solo" | "--gap"));
-    if preview.is_some() {
+    let preview = std::env::args().nth(1).filter(|v| {
+        matches!(
+            v.as_str(),
+            "--menu"
+                | "--map"
+                | "--cars"
+                | "--controls"
+                | "--split"
+                | "--solo"
+                | "--gap"
+                | "--garage"
+                | "--front"
+                | "--interior"
+                | "--console"
+                | "--driver"
+        )
+    });
+    if let Some(name) = preview.as_deref() {
+        r.rig.preview(name);
         split = preview.as_deref() == Some("--split");
-        menu = preview.as_deref() == Some("--menu");
+        menu = !matches!(name, "--driver" | "--solo" | "--split" | "--gap");
         time = 2.;
         if !menu {
             let start = if preview.as_deref() == Some("--gap") {
@@ -89,40 +144,76 @@ fn main() -> Result<(), String> {
         }
     }
     if reel {
-        menu = false;
+        menu = tour;
         time = 0.;
     }
     'game: loop {
         for e in events.poll_iter() {
-            match e {
-                Event::Quit { .. } => break 'game,
-                Event::KeyDown {
-                    keycode: Some(key),
-                    repeat: false,
-                    ..
-                } => match key {
-                    K::Escape if menu => break 'game,
-                    K::Escape => {
-                        menu = true;
-                        cars = grid();
-                        steering = [0.; 2];
-                    }
-                    K::Left if menu => level = (level + 4) % 5,
-                    K::Right if menu => level = (level + 1) % 5,
-                    K::Tab if menu => split = !split,
-                    K::M => muted = !muted,
-                    K::V => r.shake = !r.shake,
-                    K::P if !menu => paused = !paused,
-                    K::Return | K::R => {
+            if menu {
+                match r.rig.navigate(&e, window.size(), &mut level, &mut split) {
+                    Action::Quit => break 'game,
+                    Action::None => continue,
+                    Action::Start => {
+                        r.rig.start();
                         menu = false;
                         paused = false;
                         cars = grid();
                         steering = [0.; 2];
                         time = -3.;
                         win = None;
+                        continue;
                     }
-                    _ => {}
-                },
+                }
+            }
+            let key = match e {
+                Event::Quit { .. } => break 'game,
+                Event::KeyDown {
+                    keycode: Some(key),
+                    repeat: false,
+                    ..
+                } => key,
+                Event::MouseButtonDown {
+                    mouse_btn: sdl2::mouse::MouseButton::Left,
+                    x,
+                    y,
+                    ..
+                } => {
+                    let (w, h) = window.size();
+                    let Some(k) = race_click((x, y), (w, h), split, paused, win.is_some()) else {
+                        continue;
+                    };
+                    k
+                }
+                _ => continue,
+            };
+            match key {
+                K::Escape => {
+                    r.rig.start();
+                    menu = true;
+                    cars = grid();
+                    steering = [0.; 2];
+                }
+                K::H => r.rig.toggle_lights(),
+                K::C => r.rig.cockpit = !r.rig.cockpit,
+                K::M => muted = !muted,
+                K::V => r.shake = !r.shake,
+                K::P if !menu && win.is_none() => paused = !paused,
+                K::N if !menu && win.is_some() => {
+                    level = (level + 1) % TRACKS.len();
+                    cars = grid();
+                    steering = [0.; 2];
+                    time = -3.;
+                    win = None;
+                }
+                K::Return | K::R => {
+                    r.rig.start();
+                    menu = false;
+                    paused = false;
+                    cars = grid();
+                    steering = [0.; 2];
+                    time = -3.;
+                    win = None;
+                }
                 _ => {}
             }
         }
@@ -138,7 +229,10 @@ fn main() -> Result<(), String> {
             brake: down(b),
             jump: down(j),
         };
-        if reel {
+        if tour {
+            acc = 0.;
+            r.rig.tour(frame);
+        } else if reel {
             acc = 0.;
             for _ in 0..4 {
                 let c = &cars[0];
@@ -160,6 +254,15 @@ fn main() -> Result<(), String> {
         }
         while acc >= DT {
             acc -= DT;
+            let axis = |a, b| down(a) as i32 as f32 - down(b) as i32 as f32;
+            r.rig.orbit(
+                axis(S::Right, S::Left) * DT * 1.7,
+                axis(S::Up, S::Down) * DT,
+                axis(S::Minus, S::Equals) * DT * 3.,
+            );
+            if !paused || menu {
+                r.rig.advance(DT);
+            }
             if !menu && !paused && win.is_none() {
                 time += DT;
                 if time >= 0. {
@@ -214,7 +317,7 @@ fn main() -> Result<(), String> {
         let count = if split && !menu { 2 } else { 1 };
         let vw = w / count;
         for i in 0..count {
-            let id = i as usize;
+            let id = if menu { r.rig.player } else { i as usize };
             let width = 720. * vw as f32 / h as f32;
             r.view(
                 [(i * vw) as i32, 0, vw as i32, h as i32],
@@ -224,62 +327,28 @@ fn main() -> Result<(), String> {
                 menu,
             );
             if menu {
-                r.rect(32., 38., 523., 246., 0x08091d);
-                r.rect(32., 38., 5., 246., PK);
-                r.text(59., 62., 6.1, "DRIFTROADS", WHITE);
-                r.text(492., 62., 3., "3D", CY);
-                r.text(
-                    60.,
-                    130.,
-                    3.,
-                    &format!("< 0{}  {} >", level + 1, t.name),
-                    CY,
-                );
-                r.text(
-                    60.,
-                    181.,
-                    2.5,
-                    if split {
-                        "TAB   LOCAL DUEL"
-                    } else {
-                        "TAB   VS CPU"
-                    },
-                    PK,
-                );
-                r.text(60., 231., 2.5, "ENTER   START RACE", WHITE);
-                r.rect(32., 598., 668., 94., 0x08091d);
-                r.text(
-                    52.,
-                    616.,
-                    2.,
-                    "P1  A/D STEER   W BOOST   S BRAKE   SPACE JUMP",
-                    CY,
-                );
-                r.text(
-                    52.,
-                    654.,
-                    2.,
-                    if split {
-                        "P2  ARROWS   UP BOOST   RIGHT SHIFT JUMP"
-                    } else {
-                        "LATE JUMP   /   BOOST ON LANDING"
-                    },
-                    WHITE,
-                );
+                r.menu(width, level, split);
             } else {
                 let c = &cars[id];
-                r.gauge(width, c);
+                if !r.rig.cockpit || c.wait > 0. {
+                    r.gauge(width, c);
+                }
                 let tint = if id == 0 { CY } else { PK };
                 r.rect(0., 0., width, 61., 0x07081a);
                 r.rect(20., 48., width - 40., 2., 0x313052);
                 r.text(20., 16., 2.4, &format!("P{}   {}", id + 1, t.name), tint);
                 r.text(
-                    width - 153.,
+                    width - 158.,
                     16.,
                     2.4,
                     &format!("{:06.2}", time.max(0.)),
                     WHITE,
                 );
+                if !paused && win.is_none() {
+                    for x in [width - 38., width - 28.] {
+                        r.rect(x, 16., 5., 18., WHITE);
+                    }
+                }
                 for (n, car) in cars.iter().enumerate() {
                     r.rect(
                         20.,
@@ -335,10 +404,44 @@ fn main() -> Result<(), String> {
                     r.rect(x - 15., 152., width - 2. * x + 30., 62., 0x08091d);
                     r.text(x, 166., 5., &msg, WHITE);
                 }
-                if win.is_some() {
-                    r.text(width * 0.5 - 160., 240., 2., "R REMATCH   ESC MENU", CY);
+                if win.is_some() || paused {
+                    let size = (width / 520.).min(1.);
+                    let x = width * 0.5 - 210. * size;
+                    let labels = if win.is_some() {
+                        r.rect(x, 225., 420. * size, 44., 0x070914);
+                        r.text(
+                            x + 15. * size,
+                            239.,
+                            2. * size,
+                            &format!(
+                                "Time  {:.2} s       Falls  P1 {}   P2 {}",
+                                time, cars[0].falls, cars[1].falls
+                            ),
+                            WHITE,
+                        );
+                        ["Rematch", "Next map", "Menu"]
+                    } else {
+                        ["Resume", "Restart", "Menu"]
+                    };
+                    for (n, label) in labels.iter().enumerate() {
+                        let left = x + n as f32 * 140. * size;
+                        r.rect(
+                            left,
+                            279.,
+                            134. * size,
+                            52.,
+                            if n == 0 { CY } else { 0x070914 },
+                        );
+                        r.text(
+                            left + 14. * size,
+                            297.,
+                            2.05 * size,
+                            label,
+                            if n == 0 { 0x070914 } else { WHITE },
+                        );
+                    }
                 }
-                if c.wait <= 0. && !c.air {
+                if c.wait <= 0. && !c.air && win.is_none() && !paused {
                     if let Some((start, end)) = t.gaps.iter().find(|&&(a, _)| a as f32 > c.p.z) {
                         let d = *start as f32 - c.p.z;
                         if d < 95. {
@@ -371,6 +474,7 @@ fn main() -> Result<(), String> {
         if preview.is_some() || reel {
             let mut buf = vec![0; (w * h * 3) as usize];
             unsafe {
+                r.gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
                 r.gl.read_pixels(
                     0,
                     0,
@@ -385,15 +489,13 @@ fn main() -> Result<(), String> {
             if reel {
                 use std::io::Write;
                 std::io::stdout().lock().write_all(&buf).unwrap();
-                use sdl2::audio::AudioCallback;
-                let mut samples = [0f32; 1600];
-                synth.update(&cars[0], true);
-                synth.callback(&mut samples);
-                recording
-                    .as_mut()
-                    .unwrap()
-                    .write_all(bytemuck::cast_slice(&samples))
-                    .unwrap();
+                if let Some(audio) = recording.as_mut() {
+                    use sdl2::audio::AudioCallback;
+                    let mut samples = [0f32; 1600];
+                    synth.update(&cars[0], true);
+                    synth.callback(&mut samples);
+                    audio.write_all(bytemuck::cast_slice(&samples)).unwrap();
+                }
                 frame += 1;
                 if frame == 600 {
                     break;
@@ -411,4 +513,22 @@ fn main() -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     Ok(())
+}
+
+#[test]
+fn pointer_actions_on_either_half() {
+    for dx in [0, 640] {
+        for (x, y, paused, finished, key) in [
+            (610, 21, false, false, K::P),
+            (184, 305, true, false, K::P),
+            (309, 305, true, false, K::R),
+            (309, 305, false, true, K::N),
+            (462, 305, false, true, K::Escape),
+        ] {
+            assert_eq!(
+                race_click((dx + x, y), (1280, 720), true, paused, finished),
+                Some(key)
+            );
+        }
+    }
 }

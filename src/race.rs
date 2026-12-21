@@ -90,8 +90,34 @@ impl TrailPoint {
         (self.slip.abs() - side * self.slip * 0.35).clamp(0., 1.)
     }
 }
+#[derive(Debug)]
+pub struct Chassis {
+    pub name: &'static str,
+    pub steering: f32,
+    pub turn_rate: f32,
+    pub acceleration: f32,
+    pub cruise: f32,
+    pub boost_speed: f32,
+    pub grip: f32,
+}
+pub static FASTBACK: Chassis = Chassis {
+    name: "Fastback Tuner",
+    steering: 0.78,
+    turn_rate: 13.,
+    acceleration: 48.,
+    cruise: 60.,
+    boost_speed: 88.,
+    grip: 10.,
+};
+impl Default for &'static Chassis {
+    fn default() -> Self {
+        &FASTBACK
+    }
+}
+
 #[derive(Default)]
 pub struct Car {
+    pub chassis: &'static Chassis,
     pub p: Vec3,
     pub v: Vec3,
     pub yaw: f32,
@@ -180,7 +206,7 @@ impl Car {
         let target = t.x(z + look) + 1.6;
         let angle = ((target - self.p.x) / look).atan();
         Input {
-            steer: (angle / 0.78).clamp(-1., 1.),
+            steer: (angle / self.chassis.steering).clamp(-1., 1.),
             jump: t
                 .gaps
                 .iter()
@@ -210,7 +236,10 @@ impl Car {
                 let reset = self.reset;
                 let falls = self.falls;
                 let charge = self.charge;
-                *self = Self::new(t.x(self.reset));
+                *self = Self {
+                    chassis: self.chassis,
+                    ..Self::new(t.x(self.reset))
+                };
                 self.p.z = reset;
                 self.safe = reset;
                 self.falls = falls;
@@ -249,7 +278,7 @@ impl Car {
             .min(4.);
         }
         let old = self.p;
-        self.yaw += (k.steer * 0.78 - self.yaw) * DT * 13.;
+        self.yaw += (k.steer * self.chassis.steering - self.yaw) * DT * self.chassis.turn_rate;
         self.bank += (-k.steer * 0.55 - self.bank) * DT * 7.;
         if k.jump && !self.held && !self.air {
             self.timed = t
@@ -267,15 +296,19 @@ impl Car {
             let speed = if k.brake {
                 24.
             } else if self.boost > 0. {
-                88.
+                self.chassis.boost_speed
             } else {
-                60.
+                self.chassis.cruise
             };
             self.v.z += (speed * self.yaw.cos() - self.v.z).clamp(
                 -46. * DT,
-                if self.boost > 0. { 102. * DT } else { 48. * DT },
+                if self.boost > 0. {
+                    102. * DT
+                } else {
+                    self.chassis.acceleration * DT
+                },
             );
-            self.v.x += (self.v.z * self.yaw.tan() - self.v.x) * DT * 10. * self.grip;
+            self.v.x += (self.v.z * self.yaw.tan() - self.v.x) * DT * self.chassis.grip * self.grip;
         }
         self.p += self.v * DT;
         let z = self.p.z;

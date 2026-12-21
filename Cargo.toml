@@ -9,3 +9,6 @@ glow="0.16"
 bytemuck="1"
 fontdue="0.9"
 sdl2="0.38"
+
+gltf={version="1.4",default-features=false,features=["utils","names","KHR_materials_emissive_strength"]}
+image={version="0.25",default-features=false,features=["png","jpeg"]}

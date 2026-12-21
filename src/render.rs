@@ -1,3 +1,5 @@
+mod garage;
+pub use garage::Action;
 mod probe;
 mod vehicle;
 use crate::race::*;
@@ -11,6 +13,9 @@ const GOLD: u32 = 0xffc145;
 pub struct Render {
     pub gl: gl::Context,
     program: gl::Program,
+    model: vehicle::Model,
+    stream: gl::VertexArray,
+    pub rig: garage::Rig,
     atlas: gl::Texture,
     scene: gl::Texture,
     probe: probe::Probe,
@@ -32,7 +37,31 @@ impl Render {
  out vec2 uv;
  out vec3 world;
  out vec3 rgb;
- void main(){gl_Position=matrix*vec4(pos,1);rgb=color;world=pos;uv=attrib;}
+ layout(location=3) in vec3 normal;
+ layout(location=4) in vec2 st;
+ layout(location=5) in vec3 emission;
+ layout(location=6) in vec3 controls;
+ layout(location=7) in vec4 tangent;
+ out vec3 normalWS;
+ out vec4 tangentWS;
+ out vec2 tc;
+ out vec3 glow;
+ flat out vec2 material;
+ uniform mat4 pose[9];
+ uniform int mode;
+ void main(){
+   rgb=color;uv=attrib;world=pos;
+   if(mode==7 || mode==8){
+     mat4 model=pose[int(controls.x)];
+     world=(model*vec4(pos,1.)).xyz;
+     normalWS=mat3(model)*normal;
+     tangentWS=vec4(mat3(model)*tangent.xyz,tangent.w);
+     glow=emission;
+     tc=st;
+     material=controls.yz;
+   }
+   gl_Position=matrix*vec4(world,1.);
+ }
  "#,
             ),
             (gl::FRAGMENT_SHADER, include_str!("scene.frag")),
@@ -55,7 +84,9 @@ impl Render {
             g.get_program_info_log(program)
         );
         g.use_program(Some(program));
-        g.bind_vertex_array(Some(g.create_vertex_array().unwrap()));
+        let model = vehicle::Model::load(&g, program, include_bytes!("../assets/fastback.glb"));
+        let stream = g.create_vertex_array().unwrap();
+        g.bind_vertex_array(Some(stream));
         g.bind_buffer(gl::ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
         for i in 0..2 {
             g.enable_vertex_attrib_array(i);
@@ -121,6 +152,9 @@ impl Render {
         );
         g.generate_mipmap(gl::TEXTURE_2D);
         Self {
+            model,
+            stream,
+            rig: garage::Rig::default(),
             probe: probe::Probe::new(&g, program),
             shake: true,
             atlas,
@@ -330,9 +364,16 @@ impl Render {
             eye += kick;
             target -= kick * 1.25;
         }
-        if menu {
-            eye = c.p + vec3(4.8, 2.48, -5.35);
-            target = c.p + vec3(-1.05, 1.13, -0.92);
+        let cabin = self.rig.cockpit && c.wait <= 0.;
+        let mut up = vec3(c.bank * 0.075, 1., 0.);
+        let mut fov = 0.95 + rush * 0.30;
+        if menu || cabin {
+            (eye, target, up, fov) = self.rig.camera(c, w as f32 / h as f32);
+            if cabin && !menu && self.shake {
+                let kick = c.boost_kick() * 0.12;
+                eye += kick;
+                target += kick * 0.6;
+            }
         }
         unsafe {
             let g = &self.gl;
@@ -351,6 +392,16 @@ impl Render {
                     },
                 );
             }
+            g.uniform_3_f32(
+                g.get_uniform_location(self.program, "headlights").as_ref(),
+                cars[0].yaw,
+                cars[1].yaw,
+                self.rig.lamps,
+            );
+            g.uniform_1_i32(
+                g.get_uniform_location(self.program, "cabin").as_ref(),
+                cabin as i32,
+            );
             g.uniform_1_f32(
                 g.get_uniform_location(self.program, "rush").as_ref(),
                 rush * rush,
@@ -359,13 +410,25 @@ impl Render {
         let follow = (drop / 5.).min(1.);
         target = target.lerp(c.p + Vec3::Y * 0.8, follow);
         let matrix = Mat4::perspective_rh_gl(
-            if menu { 0.77 } else { 0.95 + rush * 0.30 },
+            fov,
             w as f32 / h as f32,
-            0.15,
+            if cabin { 0.035 } else { 0.15 },
             400.,
-        ) * Mat4::look_at_rh(eye, target, vec3(c.bank * 0.075, 1., 0.));
+        ) * Mat4::look_at_rh(eye, target, up);
         // Looking down positive Z reverses the horizontal axis.
         let matrix = Mat4::from_scale(vec3(-1., 1., 1.)) * matrix;
+        unsafe {
+            self.gl.uniform_1_i32(
+                self.gl
+                    .get_uniform_location(self.program, "studio")
+                    .as_ref(),
+                menu as i32,
+            );
+        }
+        if menu {
+            self.studio(matrix, eye, c, id, viewport);
+            return;
+        }
         if c.wait > 0. {
             for row in -12..13 {
                 for col in -12..13 {
@@ -522,31 +585,102 @@ impl Render {
         let world_len = self.data.len();
         let other = 1 - id;
         let tint = if other == 0 { CY } else { PK };
-        if !menu {
-            self.car(&cars[other], tint);
-        }
+
         let solid = (self.data.len() / 8) as i32;
-        if !menu {
-            self.ribbon(&cars[other], tint, true);
-        }
+        self.ribbon(&cars[other], tint, true);
         unsafe {
-            self.capture(c.p + Vec3::Y * 0.83, viewport, solid);
+            self.capture(
+                c.p + Vec3::Y * 0.83,
+                viewport,
+                solid,
+                Some((&cars[other], other)),
+            );
         }
         self.data.truncate(world_len);
         self.draw(matrix, 1);
-        for (n, car) in cars.iter().enumerate() {
-            if menu && n != id {
-                continue;
+        unsafe {
+            let g = &self.gl;
+            for glass in [false, true] {
+                if glass {
+                    g.enable(gl::BLEND);
+                    g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+                    g.depth_mask(false);
+                }
+                for n in [other, id] {
+                    self.draw_vehicle(&cars[n], n, false, glass);
+                }
             }
-            self.car(car, if n == 0 { CY } else { PK });
+            g.depth_mask(true);
+            g.disable(gl::BLEND);
         }
-        self.draw(matrix, 3);
         for (n, car) in cars.iter().enumerate() {
             self.ribbon(car, if n == 0 { CY } else { PK }, n != id);
         }
         self.draw(matrix, 4);
         unsafe {
             let g = &self.gl;
+            g.bind_texture(gl::TEXTURE_2D, Some(self.scene));
+            g.copy_tex_image_2d(gl::TEXTURE_2D, 0, gl::RGB, x, y, w, h, 0);
+            g.generate_mipmap(gl::TEXTURE_2D);
+        }
+        self.rect(-1., -1., 2., 2., 0);
+        self.draw(Mat4::IDENTITY, 5);
+    }
+    fn studio(&mut self, matrix: Mat4, eye: Vec3, c: &Car, id: usize, viewport: [i32; 4]) {
+        let [x, y, w, h] = viewport;
+        let reflect = vec3(1., -1., 1.);
+        unsafe {
+            let g = &self.gl;
+            let loc = |n: &str| g.get_uniform_location(self.program, n);
+            let show = |transform: Mat4, viewer: Vec3| {
+                g.enable(gl::DEPTH_TEST);
+                g.disable(gl::BLEND);
+                g.uniform_matrix_4_f32_slice(
+                    loc("matrix").as_ref(),
+                    false,
+                    &transform.to_cols_array(),
+                );
+                g.uniform_3_f32_slice(loc("eye").as_ref(), &viewer.to_array());
+                self.draw_vehicle(c, id, false, false);
+                g.enable(gl::BLEND);
+                g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+                g.depth_mask(false);
+                self.draw_vehicle(c, id, false, true);
+                g.depth_mask(true);
+                g.disable(gl::BLEND);
+            };
+            g.clear_color(0., 0., 0., 0.);
+            g.clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
+            show(matrix * Mat4::from_scale(reflect), eye * reflect);
+            g.bind_texture(gl::TEXTURE_2D, Some(self.scene));
+            g.copy_tex_image_2d(gl::TEXTURE_2D, 0, gl::RGB, x, y, w, h, 0);
+            g.generate_mipmap(gl::TEXTURE_2D);
+            g.clear(gl::DEPTH_BUFFER_BIT);
+            g.uniform_3_f32_slice(loc("eye").as_ref(), &eye.to_array());
+            g.uniform_3_f32_slice(loc("centre").as_ref(), &c.p.to_array());
+            g.uniform_matrix_4_f32_slice(
+                loc("inverseCamera").as_ref(),
+                false,
+                &matrix.inverse().to_cols_array(),
+            );
+        }
+        self.rect(-1., -1., 2., 2., 0);
+        self.draw(Mat4::IDENTITY, 9);
+        unsafe {
+            let g = &self.gl;
+            g.uniform_matrix_4_f32_slice(
+                g.get_uniform_location(self.program, "matrix").as_ref(),
+                false,
+                &matrix.to_cols_array(),
+            );
+            g.enable(gl::DEPTH_TEST);
+            self.draw_vehicle(c, id, false, false);
+            g.enable(gl::BLEND);
+            g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+            g.depth_mask(false);
+            self.draw_vehicle(c, id, false, true);
+            g.depth_mask(true);
+            g.disable(gl::BLEND);
             g.bind_texture(gl::TEXTURE_2D, Some(self.scene));
             g.copy_tex_image_2d(gl::TEXTURE_2D, 0, gl::RGB, x, y, w, h, 0);
             g.generate_mipmap(gl::TEXTURE_2D);
@@ -581,7 +715,7 @@ impl Render {
                     let rot =
                         Quat::from_rotation_y(sample.yaw) * Quat::from_rotation_z(sample.bank);
                     let origin = if wing {
-                        vehicle::TIP * vec3(side, 1., 1.) + Vec3::Y * sample.flap * 0.24
+                        vehicle::TIP * vec3(side, 1., 1.) + Vec3::Y * sample.flap * 0.094
                     } else {
                         vehicle::ENGINE * vec3(side, 1., 1.)
                     };

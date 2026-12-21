@@ -1,357 +1,380 @@
-// Vehicle coordinates: +Z nose, +Y up. Mirrored sections share the same
-// engine and wing mounts as the particles in the chase view.
+// The GLB is static except for a handful of rigid parts. Bake the rest
+// transforms on load, then move the hinges in the vertex shader.
 use super::*;
-use std::f32::consts::{PI, TAU};
-pub(super) const ENGINE: Vec3 = vec3(0.96, -0.047, -2.24);
-pub(super) const TIP: Vec3 = vec3(1.51, 0.47, -2.05);
-const CARBON: u32 = 0x151729;
-const ALLOY: u32 = 0x828ca8;
+use glam::{Mat3, Vec4};
+use std::collections::BTreeMap;
 
-struct Body<'a> {
-    renderer: &'a mut Render,
-    pos: Vec3,
-    rotation: Quat,
-    side: f32,
+pub(super) const ENGINE: Vec3 = vec3(0.66, -0.194, -2.47);
+pub(super) const TIP: Vec3 = vec3(1.16, 0.64, -2.36);
+pub(super) const EYE: Vec3 = vec3(-0.43, 0.56, -0.095);
+const PARTS: [&str; 9] = [
+    "", "Door.L", "Door.R", "Lamp.L", "Lamp.R", "Steering", "Wing", "Needle.L", "Needle.R",
+];
+const SLOTS: [&str; 5] = [
+    "albedoMap",
+    "normalMap",
+    "surfaceMap",
+    "aoMap",
+    "emissiveMap",
+];
+const STRIDE: usize = 23;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Maps {
+    glass: bool,
+    images: [Option<usize>; 5],
 }
-impl Body<'_> {
-    fn face(&mut self, vertices: [Vec3; 4], color: u32, rough: f32, metal: f32) {
-        let [a, b, c, d] =
-            vertices.map(|p| self.pos + self.rotation * (p * vec3(self.side, 1., 1.)));
-        self.renderer.quad(a, b, c, d, color);
-        self.renderer.uv(rough, metal, 0., 0.);
-    }
-    fn light(&mut self, points: [Vec3; 4], color: u32) {
-        self.face(points, color, -1., 0.);
-    }
-    fn trim(&mut self, points: [Vec3; 4]) {
-        self.face(points, CARBON, 0.51, 0.14);
-    }
-    fn shell(&mut self, paint: u32, light: u32) {
-        // Centre tub with a narrow waist and dropped splitter.
-        let tub = [
-            (-2.01, 0.64, 0.12),
-            (-1.38, 0.86, 0.23),
-            (-0.45, 0.81, 0.27),
-            (0.65, 0.77, 0.19),
-            (1.65, 0.85, 0.04),
-            (2.48, 0.52, -0.13),
-        ]
-        .map(|(z, w, h)| {
-            [
-                vec3(0., h, z),
-                vec3(w, h - 0.08, z),
-                vec3(w + 0.08, -0.22, z),
-                vec3(w * 0.82, -0.36, z),
-                vec3(0., -0.36, z),
-            ]
-        });
-        for pair in tub.windows(2) {
-            let [a, b] = [pair[0], pair[1]];
-            for j in 0..4 {
-                let q = [a[j], a[j + 1], b[j + 1], b[j]];
-                if j == 0 {
-                    self.face(q, paint, 0.25, 0.64)
-                } else {
-                    self.trim(q)
-                }
-            }
+struct Mesh {
+    vertices: Vec<f32>,
+    groups: BTreeMap<Maps, Vec<u32>>,
+    pivots: [Vec3; PARTS.len()],
+    found: [bool; PARTS.len()],
+}
+impl Mesh {
+    fn load(file: &gltf::Gltf) -> Self {
+        let mut result = Self {
+            vertices: vec![],
+            groups: BTreeMap::new(),
+            pivots: [Vec3::ZERO; PARTS.len()],
+            found: [false; PARTS.len()],
+        };
+        let scene = file
+            .default_scene()
+            .or_else(|| file.scenes().next())
+            .expect("Fastback scene");
+        for node in scene.nodes() {
+            result.visit(node, Mat4::IDENTITY, 0, file.blob.as_deref().unwrap());
         }
-        for ring in [tub[0], tub[5]] {
-            self.trim([ring[0], ring[1], ring[2], ring[4]]);
-            self.trim([ring[2], ring[3], ring[4], ring[4]]);
+        result.digits();
+        result
+    }
+    fn visit(&mut self, node: gltf::Node, parent: Mat4, parent_part: usize, bin: &[u8]) {
+        let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        let normals = Mat3::from_mat4(world).inverse().transpose();
+        let name = node.name().unwrap_or("");
+        let part = if let Some(id) = PARTS.iter().position(|&p| p == name && !p.is_empty()) {
+            self.pivots[id] = world.transform_point3(Vec3::ZERO);
+            self.found[id] = true;
+            id
+        } else {
+            parent_part
+        };
+        for child in node.children() {
+            self.visit(child, world, part, bin);
         }
-        // Engine nacelles taper into separate front blades.
-        let pods = [
-            (-2.1, 0.96, 0.385, 0.29),
-            (-1.62, 0.99, 0.422, 0.38),
-            (-0.96, 0.97, 0.409, 0.36),
-            (-0.18, 0.94, 0.267, 0.14),
-            (0.56, 0.91, 0.268, 0.105),
-            (1.28, 0.92, 0.32, 0.15),
-            (1.93, 0.87, 0.285, 0.055),
-            (2.36, 0.77, 0.24, -0.094),
-        ]
-        .map(|(z, x, r, h)| {
-            [
-                vec3(x - r, h - 0.15, z),
-                vec3(x - r * 0.52, h - 0.05, z),
-                vec3(x + r * 0.48, h, z),
-                vec3(x + r, h - 0.13, z),
-                vec3(x + r * 0.93, -0.19, z),
-                vec3(x + r * 0.55, -0.33, z),
-                vec3(x - r * 0.78, -0.31, z),
-                vec3(x - r, -0.14, z),
+        let Some(mesh) = node.mesh() else { return };
+        for prim in mesh.primitives() {
+            assert_eq!(prim.mode(), gltf::mesh::Mode::Triangles);
+            let mat = prim.material();
+            let label = mat.name().unwrap_or("");
+            let pbr = mat.pbr_metallic_roughness();
+            let base = pbr.base_color_factor();
+            let emission =
+                Vec3::from_array(mat.emissive_factor()) * mat.emissive_strength().unwrap_or(1.);
+            let special = [
+                "Paint",
+                "Headlight",
+                "Tail",
+                "Jet",
+                "Stripe",
+                "Glass",
+                "Dash",
             ]
-        });
-        for (i, pair) in pods.windows(2).enumerate() {
-            let [a, b] = [pair[0], pair[1]];
-            for j in 0..8 {
-                let k = (j + 1) % 8;
-                let quad = [a[j], a[k], b[k], b[j]];
-                if j < 3 || (j == 3 && i != 3) {
-                    self.face(quad, paint, 0.22, 0.68);
-                } else {
-                    self.trim(quad);
-                }
-            }
-            let edge = |p: [Vec3; 8], t: f32| p[2].lerp(p[3], t) + vec3(0.005, 0.005, 0.);
-            if i != 3 {
-                self.light(
-                    [edge(a, 0.12), edge(a, 0.32), edge(b, 0.32), edge(b, 0.12)],
-                    light,
+            .iter()
+            .position(|p| label.starts_with(p))
+            .map_or(0, |i| i + 1);
+            let maps = Maps {
+                glass: mat.alpha_mode() == gltf::material::AlphaMode::Blend
+                    || label.starts_with("Glass"),
+                images: [
+                    pbr.base_color_texture()
+                        .map(|t| t.texture().source().index()),
+                    mat.normal_texture().map(|t| t.texture().source().index()),
+                    pbr.metallic_roughness_texture()
+                        .map(|t| t.texture().source().index()),
+                    mat.occlusion_texture()
+                        .map(|t| t.texture().source().index()),
+                    mat.emissive_texture().map(|t| t.texture().source().index()),
+                ],
+            };
+            let read = prim.reader(|_| Some(bin));
+            let pos = read.read_positions().unwrap();
+            let count = pos.len() as u32;
+            let n = read.read_normals().expect("normal data");
+            let mut tangents = read.read_tangents();
+            let mut uv = read.read_tex_coords(0).map(|uv| uv.into_f32());
+            assert!(
+                uv.is_some() || maps.images.iter().all(Option::is_none),
+                "missing UVs on {name}"
+            );
+            let first = (self.vertices.len() / STRIDE) as u32;
+            for (p, n) in pos.zip(n) {
+                let point = world.transform_point3(Vec3::from_array(p));
+                let normal = (normals * Vec3::from_array(n)).normalize_or_zero();
+                self.vertices.extend(point.to_array());
+                self.vertices.extend_from_slice(&base[..3]);
+                self.vertices
+                    .extend([pbr.roughness_factor(), pbr.metallic_factor()]);
+                self.vertices.extend(normal.to_array());
+                self.vertices
+                    .extend(uv.as_mut().and_then(Iterator::next).unwrap_or_default());
+                self.vertices.extend(emission.to_array());
+                self.vertices.extend([part as f32, special as f32, base[3]]);
+                let t = Vec4::from_array(
+                    tangents
+                        .as_mut()
+                        .and_then(Iterator::next)
+                        .unwrap_or_default(),
+                );
+                self.vertices.extend(
+                    world
+                        .transform_vector3(t.truncate())
+                        .normalize_or_zero()
+                        .extend(t.w)
+                        .to_array(),
                 );
             }
-        }
-        for end in [pods[0], pods[7]] {
-            for j in 1..7 {
-                self.trim([end[0], end[j], end[j + 1], end[0]]);
+            let out = self.groups.entry(maps).or_default();
+            if let Some(indices) = read.read_indices() {
+                out.extend(indices.into_u32().map(|i| first + i));
+            } else {
+                out.extend(first..first + count);
             }
         }
-        let nose = pods[7];
-        self.light(
-            [nose[0], nose[2], nose[3], nose[0] - Vec3::Y * 0.05].map(|v| v + Vec3::Z * 0.009),
-            WHITE,
-        );
-        self.face(
-            [
-                vec3(0., -0.31, 2.55),
-                vec3(1.16, -0.29, 2.38),
-                vec3(1.15, -0.29, 1.65),
-                vec3(0., -0.3, 2.),
-            ],
-            CARBON,
-            0.31,
-            0.56,
-        );
-        self.light(
-            [
-                vec3(0.52, -0.28, 2.49),
-                vec3(1.16, -0.26, 2.38),
-                vec3(1.16, -0.3, 2.38),
-                vec3(0.52, -0.32, 2.49),
-            ],
-            light,
-        );
-        // Suspended side sill and recessed intake vanes.
-        self.face(
-            [
-                vec3(1.31, -0.28, -1.17),
-                vec3(1.32, -0.22, -0.83),
-                vec3(1.20, -0.20, 1.18),
-                vec3(1.13, -0.31, 1.46),
-            ],
-            paint,
-            0.27,
-            0.53,
-        );
-        self.light(
-            [
-                vec3(1.32, -0.25, -1.04),
-                vec3(1.32, -0.28, -1.04),
-                vec3(1.21, -0.27, 1.23),
-                vec3(1.21, -0.24, 1.23),
-            ],
-            light,
-        );
-        // Dark trapezoid cutouts carry angled cooling vanes on both flanks.
-        self.trim([
-            vec3(1.397, -0.14, -1.58),
-            vec3(1.417, 0.175, -1.66),
-            vec3(1.382, 0.08, -0.81),
-            vec3(1.331, -0.14, -0.42),
-        ]);
-        for i in 0..4 {
-            let z = -1.59 + i as f32 * 0.18;
-            let x = 1.43 - i as f32 * 0.012;
-            let hi = vec3(x, 0.114 - i as f32 * 0.012, z);
-            let lo = vec3(x - 0.016, -0.115, z + 0.19);
-            self.face(
-                [hi, hi + Vec3::Z * 0.052, lo + Vec3::Z * 0.052, lo],
-                ALLOY,
-                0.29,
-                0.81,
-            );
-        }
-        for i in 0..4 {
-            let z = -0.48 + i as f32 * 0.18;
-            let a = vec3(1.26, -0.17, z);
-            let b = vec3(1.26, 0.065, z - 0.19);
-            self.face(
-                [a, b, b + Vec3::Z * 0.046, a + Vec3::Z * 0.046],
-                ALLOY,
-                0.34,
-                0.8,
-            );
-        }
     }
-    fn canopy(&mut self, paint: u32) {
-        // Continuous elliptical glass dome with a narrow structural spine.
-        let sample = |i: usize, j: usize| {
-            let t = i as f32 * PI / 22.;
-            let a = j as f32 * PI / 24.;
-            vec3(
-                0.684 * t.sin() * a.sin(),
-                0.122 + 0.49 * t.sin() * a.cos(),
-                0.28 - 1.55 * t.cos(),
-            )
-        };
-        for i in 0..22 {
-            for j in 0..12 {
-                let points = [
-                    sample(i, j),
-                    sample(i, j + 1),
-                    sample(i + 1, j + 1),
-                    sample(i + 1, j),
-                ];
-                if j == 11
-                    || (8..=11).contains(&i) && j < 6
-                    || j == 5 && (5..=15).contains(&i)
-                    || i == 7 && j >= 5
-                    || i == 12 && j >= 5
-                {
-                    self.face(points, paint, 0.21, 0.6);
+    // Individual LED bars on the driver's display. The shader selects the
+    // illuminated segments from the live vehicle speed.
+    fn digits(&mut self) {
+        let out = self.groups.entry(Maps::default()).or_default();
+        for digit in 0..3 {
+            for (bar, (x, y, horizontal)) in [
+                (0., 1., true),
+                (1., 0.5, false),
+                (1., -0.5, false),
+                (0., -1., true),
+                (-1., -0.5, false),
+                (-1., 0.5, false),
+                (0., 0., true),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let first = (self.vertices.len() / STRIDE) as u32;
+                let (w, h) = if horizontal {
+                    (0.0135, 0.0027)
                 } else {
-                    self.face(points, 0x071122, 0.1, 0.);
-                    // Interpolate the analytic dome normals using stereographic coordinates.
-                    let base = self.renderer.data.len() - 48;
-                    for (k, id) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
-                        let normal = self.rotation
-                            * ((points[id] - vec3(0., 0.122, 0.28))
-                                * vec3(
-                                    self.side / 0.684f32.powi(2),
-                                    1. / 0.49f32.powi(2),
-                                    1. / 1.55f32.powi(2),
-                                ))
-                            .normalize();
-                        let u = base + k * 8 + 6;
-                        self.renderer.data[u] = 5. + normal.x / (1. + normal.y);
-                        self.renderer.data[u + 1] = normal.z / (1. + normal.y);
-                    }
+                    (0.0027, 0.012)
+                };
+                for (u, v) in [(-w, -h), (w, -h), (w, h), (-w, h)] {
+                    self.vertices.extend([
+                        -0.43 + (digit as f32 - 1.) * 0.052 + x * 0.016 + u,
+                        0.384 + y * 0.031 + v,
+                        0.535,
+                        0.,
+                        0.,
+                        0.,
+                        0.8,
+                        0.,
+                        0.,
+                        0.,
+                        -1.,
+                        0.,
+                        0.,
+                        0.,
+                        0.,
+                        0.,
+                        0.,
+                        (10 + digit * 7 + bar) as f32,
+                        1.,
+                        0.,
+                        0.,
+                        0.,
+                        0.,
+                    ]);
                 }
+                out.extend([0, 2, 1, 0, 3, 2].map(|i| first + i));
             }
         }
     }
-    fn rear(&mut self, c: &Car, paint: u32, light: u32) {
-        // A divided air brake lifts and fans out under braking.
-        let lift = c.flap;
-        let tip = TIP + Vec3::Y * lift * 0.24;
-        let a = vec3(0.42, 0.43 + lift * 0.23, -1.85);
-        let b = tip;
-        let d = vec3(0.62, 0.42, -1.54);
-        let e = vec3(1.37, 0.43, -1.63);
-        self.trim([a, b, e, d]);
-        self.trim([a - Vec3::Y * 0.047, b - Vec3::Y * 0.047, e, d]);
-        let root = vec3(0.51, 0.18, -1.6);
-        self.trim([root, a, a + vec3(0.08, 0., 0.1), root + Vec3::Z * 0.18]);
-        self.face(
-            [
-                b,
-                e,
-                e + vec3(-0.08, 0.15, -0.21),
-                b + vec3(-0.05, 0.17, -0.09),
-            ],
-            paint,
-            0.26,
-            0.64,
-        );
-        self.light(
-            [a, b, b - Vec3::Y * 0.045, a - Vec3::Y * 0.045],
-            if c.braking { 0xff2012 } else { light },
-        );
-        self.trim([a, d, d - Vec3::Y * 0.18, a - Vec3::Y * (0.23 + lift * 0.23)]);
-        for i in 0..5 {
-            let z = -1.91 + i as f32 * 0.15;
-            let y = 0.19 + i as f32 * 0.023;
-            self.face(
-                [
-                    vec3(0., y, z),
-                    vec3(0.52, y - 0.04, z),
-                    vec3(0.53, y - 0.06, z + 0.096),
-                    vec3(0., y - 0.02, z + 0.096),
-                ],
-                CARBON,
-                0.33,
-                0.62,
-            );
-        }
-        for i in 0..3 {
-            let x = 0.09 + i as f32 * 0.185;
-            self.trim([
-                vec3(x, -0.11, -2.04),
-                vec3(x, -0.38, -2.28),
-                vec3(x, -0.41, -1.3),
-                vec3(x, -0.18, -1.27),
-            ]);
-            self.face(
-                [
-                    vec3(x, -0.11, -2.04),
-                    vec3(x, -0.38, -2.28),
-                    vec3(x + 0.03, -0.38, -2.28),
-                    vec3(x + 0.03, -0.11, -2.04),
-                ],
-                ALLOY,
-                0.44,
-                0.7,
-            );
-        }
-        self.light(
-            [
-                vec3(0.03, 0.016, -2.023),
-                vec3(0.56, 0.098, -2.023),
-                vec3(0.56, 0.032, -2.023),
-                vec3(0.03, -0.05, -2.023),
-            ],
-            if c.braking { 0xff7360 } else { 0xff163d },
-        );
-        // Recessed annular thrusters with two stepped metal lips.
-        let ring = |i: usize, r: f32, z: f32| {
-            let phi = (i as f32 + 0.5) * TAU / 16.;
-            ENGINE + vec3(0.365 * r * phi.cos(), 0.27 * r * phi.sin(), z)
-        };
-        let exhaust = if c.boost > 0. { GOLD } else { light };
-        for i in 0..16 {
-            for (outer, inner, z0, z1, col, rough) in [
-                (1.06, 0.97, 0.15, 0.01, ALLOY, 0.24),
-                (0.97, 0.81, 0.01, 0., CARBON, 0.4),
-                (0.81, 0.66, 0., 0.01, exhaust, -1.),
-                (0.66, 0.39, 0.01, 0.10, 0x222239, 0.36),
-                (
-                    0.39,
-                    0.,
-                    0.10,
-                    0.10,
-                    if c.thrust > 0.6 { WHITE } else { exhaust },
-                    -1.,
-                ),
-            ] {
-                self.face(
-                    [
-                        ring(i, outer, z0),
-                        ring(i + 1, outer, z0),
-                        ring(i + 1, inner, z1),
-                        ring(i, inner, z1),
-                    ],
-                    col,
-                    rough,
-                    0.74,
-                );
+}
+
+struct Batch {
+    textures: [gl::Texture; 5],
+    glass: bool,
+    offset: i32,
+    count: i32,
+}
+pub(super) struct Model {
+    vao: gl::VertexArray,
+    batches: Vec<Batch>,
+    pivots: [Vec3; PARTS.len()],
+}
+unsafe fn texture(g: &gl::Context, w: u32, h: u32, data: &[u8], srgb: bool) -> gl::Texture {
+    let id = g.create_texture().unwrap();
+    g.bind_texture(gl::TEXTURE_2D, Some(id));
+    let format = if srgb { gl::SRGB8_ALPHA8 } else { gl::RGBA8 };
+    g.tex_image_2d(
+        gl::TEXTURE_2D,
+        0,
+        format as i32,
+        w as i32,
+        h as i32,
+        0,
+        gl::RGBA,
+        gl::UNSIGNED_BYTE,
+        gl::PixelUnpackData::Slice(Some(data)),
+    );
+    g.generate_mipmap(gl::TEXTURE_2D);
+    g.tex_parameter_i32(
+        gl::TEXTURE_2D,
+        gl::TEXTURE_MIN_FILTER,
+        gl::LINEAR_MIPMAP_LINEAR as i32,
+    );
+    id
+}
+impl Model {
+    pub(super) unsafe fn load(g: &gl::Context, program: gl::Program, bytes: &[u8]) -> Self {
+        let file = gltf::Gltf::from_slice(bytes).expect("invalid Fastback GLB");
+        let model = Mesh::load(&file);
+        let data = file.blob.as_deref().unwrap();
+        let mut textures = BTreeMap::new();
+        let white = texture(g, 1, 1, &[255; 4], false);
+        let flat = texture(g, 1, 1, &[128, 128, 255, 255], false);
+        let mut indices = vec![];
+        let mut batches = vec![];
+        for (maps, triangles) in model.groups {
+            let mut slots = [white, flat, white, white, white];
+            for (i, source) in maps.images.into_iter().enumerate() {
+                let Some(source) = source else { continue };
+                let srgb = matches!(i, 0 | 4);
+                slots[i] = *textures.entry((source, srgb)).or_insert_with(|| {
+                    let gltf::image::Source::View { view, .. } =
+                        file.images().nth(source).unwrap().source()
+                    else {
+                        panic!("expected packed GLB textures")
+                    };
+                    let img = image::load_from_memory(
+                        &data[view.offset()..view.offset() + view.length()],
+                    )
+                    .unwrap()
+                    .into_rgba8();
+                    texture(g, img.width(), img.height(), &img, srgb)
+                });
             }
+            batches.push(Batch {
+                textures: slots,
+                glass: maps.glass,
+                offset: (indices.len() * 4) as i32,
+                count: triangles.len() as i32,
+            });
+            indices.extend(triangles);
+        }
+        for (i, name) in SLOTS.iter().enumerate() {
+            g.uniform_1_i32(g.get_uniform_location(program, name).as_ref(), i as i32 + 2);
+        }
+        let vao = g.create_vertex_array().unwrap();
+        g.bind_vertex_array(Some(vao));
+        for (target, bytes) in [
+            (gl::ARRAY_BUFFER, bytemuck::cast_slice(&model.vertices)),
+            (gl::ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(&indices)),
+        ] {
+            g.bind_buffer(target, Some(g.create_buffer().unwrap()));
+            g.buffer_data_u8_slice(target, bytes, gl::STATIC_DRAW);
+        }
+        let mut offset = 0;
+        for (i, size) in [3, 3, 2, 3, 2, 3, 3, 4].into_iter().enumerate() {
+            g.enable_vertex_attrib_array(i as u32);
+            g.vertex_attrib_pointer_f32(
+                i as u32,
+                size,
+                gl::FLOAT,
+                false,
+                4 * STRIDE as i32,
+                offset,
+            );
+            offset += size * 4;
+        }
+        Self {
+            vao,
+            batches,
+            pivots: model.pivots,
         }
     }
 }
 impl Render {
-    pub(super) fn car(&mut self, c: &Car, color: u32) {
-        let paint = if color == CY { 0x2784ab } else { 0xc12e62 };
-        for side in [-1., 1.] {
-            let mut body = Body {
-                renderer: self,
-                pos: c.p + Vec3::Y * 0.83,
-                rotation: Quat::from_rotation_y(c.yaw) * Quat::from_rotation_z(c.bank),
-                side,
-            };
-            body.shell(paint, color);
-            body.canopy(paint);
-            body.rear(c, paint, color);
+    pub(super) unsafe fn draw_vehicle(&self, c: &Car, id: usize, probe: bool, glass: bool) {
+        let g = &self.gl;
+        let rig = &self.rig;
+        let loc = |n: &str| g.get_uniform_location(self.program, n);
+        g.uniform_1_i32(loc("mode").as_ref(), if probe { 8 } else { 7 });
+        let base = car_matrix(c);
+        let rotations = [
+            Quat::IDENTITY,
+            Quat::from_rotation_y(rig.doors[0] * 62f32.to_radians()),
+            Quat::from_rotation_y(-rig.doors[1] * 62f32.to_radians()),
+            Quat::from_rotation_x(-rig.lamps * 28f32.to_radians()),
+            Quat::from_rotation_x(-rig.lamps * 28f32.to_radians()),
+            Quat::from_rotation_z(-c.yaw * 1.7),
+            Quat::from_rotation_x(c.flap * 19f32.to_radians()),
+            Quat::from_rotation_z((130. - 260. * (c.speed() / 360.).min(1.)).to_radians()),
+            Quat::from_rotation_z((130. - 260. * c.charge / 4.).to_radians()),
+        ];
+        let pose = std::array::from_fn::<_, { PARTS.len() }, _>(|i| {
+            let pivot = self.model.pivots[i];
+            (base
+                * Mat4::from_translation(pivot)
+                * Mat4::from_quat(rotations[i])
+                * Mat4::from_translation(-pivot))
+            .to_cols_array()
+        });
+        g.uniform_matrix_4_f32_slice(loc("pose[0]").as_ref(), false, pose.as_flattened());
+        let info = Vec4::new(id as f32, rig.lamps, c.thrust, c.speed().round());
+        g.uniform_4_f32_slice(loc("driver").as_ref(), &info.to_array());
+        g.uniform_1_i32(loc("finish").as_ref(), self.rig.paint[id] as i32);
+        g.uniform_2_f32(
+            loc("signals").as_ref(),
+            c.braking as i32 as f32,
+            (c.boost > 0.) as i32 as f32,
+        );
+        g.bind_vertex_array(Some(self.model.vao));
+        for b in &self.model.batches {
+            if b.glass != glass {
+                continue;
+            }
+            for (i, &texture) in b.textures.iter().enumerate() {
+                g.active_texture(gl::TEXTURE2 + i as u32);
+                g.bind_texture(gl::TEXTURE_2D, Some(texture));
+            }
+            g.draw_elements(gl::TRIANGLES, b.count, gl::UNSIGNED_INT, b.offset);
         }
+        g.active_texture(gl::TEXTURE0);
+        g.bind_vertex_array(Some(self.stream));
+    }
+}
+pub(super) fn car_matrix(c: &Car) -> Mat4 {
+    Mat4::from_rotation_translation(
+        Quat::from_rotation_y(c.yaw) * Quat::from_rotation_z(c.bank),
+        c.p + Vec3::Y * 0.83,
+    )
+}
+
+#[test]
+fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
+    let glb = gltf::Gltf::from_slice(include_bytes!("../../assets/fastback.glb")).unwrap();
+    let model = Mesh::load(&glb);
+    assert!(model.found[1..].iter().all(|v| *v));
+    assert!(model.pivots[1].x < 0. && model.pivots[2].x > 0.);
+    assert!(model.pivots[3].z > 1. && model.pivots[4].z > 1.);
+    assert!(model.groups.keys().any(|g| g.glass));
+    assert!(model
+        .groups
+        .keys()
+        .any(|g| g.images[..4].iter().all(Option::is_some)));
+    assert_eq!(model.vertices.len() % STRIDE, 0);
+    assert!(model.vertices.iter().all(|x| x.is_finite()));
+    let n = model.vertices.len() / STRIDE;
+    for group in model.groups.values() {
+        assert_eq!(group.len() % 3, 0);
+        assert!(group.iter().all(|i| (*i as usize) < n));
     }
 }

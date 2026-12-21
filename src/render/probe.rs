@@ -56,7 +56,13 @@ impl Probe {
 }
 
 impl Render {
-    pub(super) unsafe fn capture(&self, origin: Vec3, viewport: [i32; 4], solid: i32) {
+    pub(super) unsafe fn capture(
+        &self,
+        origin: Vec3,
+        viewport: [i32; 4],
+        solid: i32,
+        rival: Option<(&Car, usize)>,
+    ) {
         let g = &self.gl;
         g.active_texture(gl::TEXTURE1);
         // Never sample a texture attached to the active draw target.
@@ -96,6 +102,11 @@ impl Render {
             g.uniform_matrix_4_f32_slice(matrix.as_ref(), false, &view.to_cols_array());
             g.uniform_1_i32(mode.as_ref(), 6);
             g.draw_arrays(gl::TRIANGLES, 0, solid);
+            if let Some((car, id)) = rival {
+                if origin.distance_squared(car.p) < 60. * 60. {
+                    self.draw_vehicle(car, id, true, false);
+                }
+            }
             g.enable(gl::BLEND);
             g.blend_func(gl::SRC_ALPHA, gl::ONE);
             g.depth_mask(false);
