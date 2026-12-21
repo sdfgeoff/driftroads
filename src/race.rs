@@ -2,40 +2,52 @@ use glam::{vec3, Vec3};
 use std::collections::VecDeque;
 pub const DT: f32 = 1. / 120.;
 pub struct Track {
+    pub angular: bool,
     pub name: &'static str,
     pub width: f32,
     pub nodes: &'static [i8],
+    pub blocks: &'static [(i32, f32)],
     pub gaps: &'static [(i32, i32)],
 }
-pub const TRACKS: [Track; 5] = [
+pub const TRACKS: [Track; 7] = [
     Track {
+        angular: false,
         name: "FIRST LIGHT",
         width: 12.,
         nodes: &[0, 0, 2, 0, -2, -2, 0, 2, 2, 0],
+        blocks: &[],
         gaps: &[(540, 556), (940, 958)],
     },
     Track {
+        angular: false,
         name: "VOLT SWITCH",
         width: 10.,
         nodes: &[0, 0, -3, 1, 1, 4, 0, -3, -3, 0, 3, 0],
+        blocks: &[],
         gaps: &[(410, 431), (950, 972)],
     },
     Track {
+        angular: false,
         name: "AIR MAIL",
         width: 9.,
         nodes: &[0, 0, 0, 3, 3, 0, 0, -3, -3, 1, 1, 0],
+        blocks: &[],
         gaps: &[(180, 202), (430, 455), (700, 726), (950, 977), (1200, 1228)],
     },
     Track {
+        angular: false,
         name: "KNIFE EDGE",
         width: 7.,
         nodes: &[0, 0, 4, 0, -4, 0, 0, 4, 0, -4, 0, 0, 3, 0],
+        blocks: &[],
         gaps: &[(690, 712), (1350, 1374)],
     },
     Track {
+        angular: false,
         name: "AFTERBURN",
         width: 8.,
         nodes: &[0, 0, 4, 4, -1, -1, -5, 0, 0, 5, 1, 1, -4, -4, 0, 4, 0],
+        blocks: &[],
         gaps: &[
             (300, 327),
             (560, 588),
@@ -44,12 +56,41 @@ pub const TRACKS: [Track; 5] = [
             (1600, 1630),
         ],
     },
+    Track {
+        angular: true,
+        name: "SWITCHBACK",
+        width: 14.,
+        nodes: &[0, 0, 13, 0, 0, -13, 0, 0, 13, 0, 0],
+        gaps: &[],
+        blocks: &[],
+    },
+    Track {
+        angular: false,
+        name: "BARRICADE",
+        width: 12.,
+        nodes: &[0, 0, 1, 1, -1, -1, 0, 1, 1, 0, 0],
+        gaps: &[(560, 580)],
+        blocks: &[(185, -4.), (355, 4.), (765, 0.), (945, -4.), (1120, 4.)],
+    },
 ];
 impl Track {
     pub fn end(&self) -> f32 {
         (self.nodes.len() - 1) as f32 * 128.
     }
     pub fn x(&self, z: f32) -> f32 {
+        // Round the junctions of straight 45-degree approaches and exits.
+        if self.angular {
+            let mut x = 0.;
+            let mut slope = 0.;
+            for (i, pair) in self.nodes.windows(2).enumerate() {
+                let next = (pair[1] - pair[0]).signum() as f32;
+                let d = z - i as f32 * 128.;
+                let u = (d + 36.).clamp(0., 72.);
+                x += (next - slope) * (u * u / 144. + (d - 36.).max(0.));
+                slope = next;
+            }
+            return x;
+        }
         let u = z.clamp(0., self.end()) / 128.;
         let i = u as usize;
         let f = u.fract();
@@ -59,6 +100,17 @@ impl Track {
                 * f
                 * f
                 * (3. - 2. * f))
+    }
+    pub fn length(&self) -> f32 {
+        (0..self.end() as i32)
+            .map(|i| {
+                let z = i as f32;
+                (self.x(z + 1.) - self.x(z)).hypot(1.)
+            })
+            .sum()
+    }
+    pub fn heading(&self, z: f32) -> f32 {
+        ((self.x(z + 1.) - self.x(z - 1.)) * 0.5).atan()
     }
     pub fn gap(&self, z: f32) -> Option<f32> {
         self.gaps
@@ -93,8 +145,8 @@ impl TrailPoint {
 #[derive(Debug)]
 pub struct Chassis {
     pub name: &'static str,
-    pub steering: f32,
     pub turn_rate: f32,
+
     pub acceleration: f32,
     pub cruise: f32,
     pub boost_speed: f32,
@@ -102,8 +154,8 @@ pub struct Chassis {
 }
 pub static FASTBACK: Chassis = Chassis {
     name: "Fastback Tuner",
-    steering: 0.78,
-    turn_rate: 13.,
+    turn_rate: 2.0,
+
     acceleration: 48.,
     cruise: 60.,
     boost_speed: 88.,
@@ -121,6 +173,10 @@ pub struct Car {
     pub p: Vec3,
     pub v: Vec3,
     pub yaw: f32,
+    pub wheel: f32,
+    pub camera_yaw: f32,
+    pub finish: Option<f32>,
+    elapsed: f32,
     pub bank: f32,
     pub wait: f32,
     pub boost: f32,
@@ -202,15 +258,19 @@ impl Car {
     }
     pub fn ai(&self, t: &Track) -> Input {
         let z = self.p.z;
-        let look = 6. + self.v.z * 0.23;
+        let look = 7. + self.v.z.max(0.) * 0.20;
         let target = t.x(z + look) + 1.6;
         let angle = ((target - self.p.x) / look).atan();
+        let error = angle - self.yaw;
         Input {
-            steer: (angle / self.chassis.steering).clamp(-1., 1.),
+            steer: (error.sin() * 6.).clamp(-1., 1.),
             jump: t
                 .gaps
                 .iter()
-                .any(|&(a, _)| (0.0..11.0).contains(&(a as f32 - z))),
+                .any(|&(a, _)| (0.0..11.0).contains(&(a as f32 - z)))
+                || t.blocks
+                    .iter()
+                    .any(|&(a, _)| (0.0..18.).contains(&(a as f32 - z))),
             gas: self.boost == 0.
                 && self.charge >= 1.
                 && !self.air
@@ -236,11 +296,15 @@ impl Car {
                 let reset = self.reset;
                 let falls = self.falls;
                 let charge = self.charge;
+                let elapsed = self.elapsed;
                 *self = Self {
                     chassis: self.chassis,
                     ..Self::new(t.x(self.reset))
                 };
                 self.p.z = reset;
+                self.elapsed = elapsed;
+                self.yaw = t.heading(reset);
+                self.camera_yaw = self.yaw;
                 self.safe = reset;
                 self.falls = falls;
                 self.charge = charge;
@@ -278,7 +342,11 @@ impl Car {
             .min(4.);
         }
         let old = self.p;
-        self.yaw += (k.steer * self.chassis.steering - self.yaw) * DT * self.chassis.turn_rate;
+        self.wheel = k.steer;
+        self.yaw += k.steer * DT * self.chassis.turn_rate;
+        self.yaw = self.yaw.sin().atan2(self.yaw.cos());
+        let lag = self.yaw - self.camera_yaw;
+        self.camera_yaw += lag.sin().atan2(lag.cos()) * DT * 12.;
         self.bank += (-k.steer * 0.55 - self.bank) * DT * 7.;
         if k.jump && !self.held && !self.air {
             self.timed = t
@@ -300,23 +368,43 @@ impl Car {
             } else {
                 self.chassis.cruise
             };
-            self.v.z += (speed * self.yaw.cos() - self.v.z).clamp(
-                -46. * DT,
-                if self.boost > 0. {
-                    102. * DT
-                } else {
-                    self.chassis.acceleration * DT
-                },
-            );
-            self.v.x += (self.v.z * self.yaw.tan() - self.v.x) * DT * self.chassis.grip * self.grip;
+            // Accelerate along the current heading. Traction rotates momentum
+            // toward the nose without snapping sideways on touchdown.
+            let magnitude = self.v.x.hypot(self.v.z);
+            let next = magnitude
+                + (speed - magnitude).clamp(
+                    -46. * DT,
+                    if self.boost > 0. {
+                        102.
+                    } else {
+                        self.chassis.acceleration
+                    } * DT,
+                );
+            let velocity_heading = self.v.x.atan2(self.v.z);
+            let delta = self.yaw - velocity_heading;
+            let heading = if magnitude < 1. {
+                self.yaw
+            } else {
+                velocity_heading
+                    + delta.sin().atan2(delta.cos()) * DT * self.chassis.grip * self.grip
+            };
+            self.v.x = next * heading.sin();
+            self.v.z = next * heading.cos();
         }
         self.p += self.v * DT;
         let z = self.p.z;
+        for &(at, offset) in t.blocks {
+            let at = at as f32;
+            if (z - at).abs() < 2.8 && (self.p.x - t.x(at) - offset).abs() < 5. && self.p.y < 1.25 {
+                self.fall(at + 6.);
+                return;
+            }
+        }
         if self.p.y <= 0. {
             if let Some(end) = t.gap(z) {
                 self.fall(end + 4.);
-            } else if (self.p.x - t.x(z)).abs() > t.width {
-                self.fall(self.safe);
+            } else if z < -6. || (self.p.x - t.x(z)).abs() > t.width {
+                self.fall(self.safe.max(0.));
             } else {
                 if self.air {
                     if self.timed {
@@ -345,10 +433,47 @@ impl Car {
         self.v.z *= 0.63;
     }
 }
-pub fn tick(cars: &mut [Car; 2], t: &Track, keys: [Input; 2]) {
-    let [a, b] = cars;
-    a.step(t, keys[0]);
-    b.step(t, keys[1]);
+pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
+    let keys = keys.as_ref();
+    assert_eq!(cars.len(), keys.len());
+    for (car, &input) in cars.iter_mut().zip(keys) {
+        if car.finish.is_some() {
+            car.trail.pop_back();
+            continue;
+        }
+        let previous = car.p.z;
+        car.step(t, input);
+        if car.p.z >= t.end() && car.wait <= 0. {
+            let fraction = ((t.end() - previous) / (car.p.z - previous).max(0.0001)).clamp(0., 1.);
+            car.finish = Some(car.elapsed + fraction * DT);
+            car.v = Vec3::ZERO;
+            car.boost = 0.;
+            car.thrust = 0.;
+            car.timed = false;
+        }
+        car.elapsed += DT;
+    }
+    for i in 1..cars.len() {
+        let (before, rest) = cars.split_at_mut(i);
+        for a in before {
+            collide(a, &mut rest[0]);
+        }
+    }
+}
+pub fn standings(cars: &[Car]) -> Vec<usize> {
+    let mut order: Vec<_> = (0..cars.len()).collect();
+    order.sort_by(|&a, &b| match (cars[a].finish, cars[b].finish) {
+        (Some(x), Some(y)) => x.total_cmp(&y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        _ => cars[b].progress().total_cmp(&cars[a].progress()),
+    });
+    order
+}
+fn collide(a: &mut Car, b: &mut Car) {
+    if a.finish.is_some() || b.finish.is_some() {
+        return;
+    }
     if a.wait > 0. || b.wait > 0. {
         return;
     }
@@ -356,23 +481,37 @@ pub fn tick(cars: &mut [Car; 2], t: &Track, keys: [Input; 2]) {
     if delta.y.abs() > 1.3 {
         return;
     }
-    let dx = 2.3 - delta.x.abs();
-    let dz = 4.1 - delta.z.abs();
-    if dx > 0. && dz > 0. {
-        let n = if dx < dz {
-            Vec3::X * delta.x.signum()
-        } else {
-            Vec3::Z * delta.z.signum()
-        };
-        let push = n * dx.min(dz) * 0.5;
-        a.p -= push;
-        b.p += push;
-        let impulse = n * ((a.v - b.v).dot(n).max(0.) * 0.8 + 2.);
-        a.impact = 0.19;
-        b.impact = 0.19;
-        a.v -= impulse;
-        b.v += impulse;
+    // Separating axes of the two oriented chassis. Resolve the shallowest
+    // overlap so a side impact stays lateral even on a diagonal stretch.
+    let axes = |yaw: f32| {
+        let (sin, cos) = yaw.sin_cos();
+        [vec3(cos, 0., -sin), vec3(sin, 0., cos)]
+    };
+    let left = axes(a.yaw);
+    let right = axes(b.yaw);
+    let mut depth = f32::INFINITY;
+    let mut n = Vec3::ZERO;
+    for axis in [left, right].into_iter().flatten() {
+        let radius =
+            |basis: [Vec3; 2]| 1.15 * axis.dot(basis[0]).abs() + 2.05 * axis.dot(basis[1]).abs();
+        let separation = delta.dot(axis);
+        let overlap = radius(left) + radius(right) - separation.abs();
+        if overlap <= 0. {
+            return;
+        }
+        if overlap < depth {
+            depth = overlap;
+            n = axis * separation.signum();
+        }
     }
+    let push = n * depth * 0.5;
+    a.p -= push;
+    b.p += push;
+    let impulse = n * ((a.v - b.v).dot(n).max(0.) * 0.8 + 2.);
+    a.impact = 0.19;
+    b.impact = 0.19;
+    a.v -= impulse;
+    b.v += impulse;
 }
 #[cfg(test)]
 mod tests {
@@ -629,4 +768,76 @@ fn shake_is_a_short_impulse_and_rival_trail_spans_a_second() {
         car.step(&TRACKS[0], Input::default());
     }
     assert!(car.trail[0].p.z - car.trail[120].p.z > 80.);
+}
+
+#[test]
+fn release_keeps_heading_and_traction_aligns_velocity() {
+    let mut c = Car::new(0.);
+    for _ in 0..15 {
+        c.step(
+            &TRACKS[0],
+            Input {
+                steer: 1.,
+                ..Input::default()
+            },
+        );
+    }
+    let heading = c.yaw;
+    for _ in 0..100 {
+        c.step(&TRACKS[0], Input::default());
+    }
+    assert!(heading > 0.2 && (heading - c.yaw).abs() < 0.001);
+    assert!((heading - c.v.x.atan2(c.v.z)).abs() < 0.001);
+}
+#[test]
+fn four_finish_times_are_locked_and_sorted() {
+    let t = &TRACKS[0];
+    let mut cars = crate::grid(4);
+    for (c, d) in cars.iter_mut().zip([0.43, 0.13, 3., 6.]) {
+        c.p.z = t.end() - d;
+        c.v.z = 60.;
+    }
+    tick(&mut cars, t, [Input::default(); 4]);
+    let first = cars[1].finish.unwrap();
+    assert!(first < cars[0].finish.unwrap());
+    assert!(cars[2].finish.is_none() && cars[3].finish.is_none());
+    assert_eq!(standings(&cars), [1, 0, 2, 3]);
+    for _ in 0..30 {
+        tick(&mut cars, t, [Input::default(); 4]);
+    }
+    assert_eq!(cars[1].finish, Some(first));
+    assert!(cars.iter().all(|c| c.finish.is_some()));
+}
+#[test]
+fn barriers_can_be_jumped_or_avoided() {
+    let t = &TRACKS[6];
+    for (offset, jump, crash) in [(-4., false, true), (-4., true, false), (4., false, false)] {
+        let mut car = Car::new(t.x(185.) + offset);
+        car.p.z = 167.;
+        car.v.z = 60.;
+        for _ in 0..55 {
+            car.step(
+                t,
+                Input {
+                    jump,
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(car.wait > 0., crash);
+    }
+}
+#[test]
+fn four_cars_complete_every_track() {
+    for t in &TRACKS {
+        let mut cars = crate::grid(4);
+        for _ in 0..18000 {
+            let inputs = std::array::from_fn::<_, 4, _>(|i| cars[i].ai(t));
+            tick(&mut cars, t, inputs);
+            if cars.iter().all(|c| c.finish.is_some()) {
+                break;
+            }
+        }
+        assert!(cars.iter().all(|c| c.finish.is_some()), "{}", t.name);
+    }
 }

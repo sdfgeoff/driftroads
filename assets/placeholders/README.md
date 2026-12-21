@@ -1,6 +1,6 @@
 # Approved Driftroads concepts
 
-The GLBs are static scale and silhouette placeholders. Each uses a provisional 4.8 m body length, +Y up and +Z forward. The game still uses the Fastback. Detailed modelling, rigs, textures and handling are deferred.
+The GLBs are static scale and silhouette placeholders. Each uses a provisional 4.8 m body length, +Y up and +Z forward. The game labels these cars as prototypes and offers them alongside the Fastback. Detailed modelling, rigs, textures and vehicle-specific handling are deferred.
 
 | Design | Approved concept | Placeholder |
 | --- | --- | --- |

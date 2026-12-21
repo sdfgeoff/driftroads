@@ -1,5 +1,6 @@
 mod garage;
-pub use garage::Action;
+pub use garage::{viewport, Action, Page};
+pub const TINT: [u32; 4] = [CY, PK, GOLD, 0x91ff67];
 mod probe;
 mod vehicle;
 use crate::race::*;
@@ -13,13 +14,13 @@ const GOLD: u32 = 0xffc145;
 pub struct Render {
     pub gl: gl::Context,
     program: gl::Program,
-    model: vehicle::Model,
+    models: Vec<vehicle::Model>,
     stream: gl::VertexArray,
     pub rig: garage::Rig,
     atlas: gl::Texture,
     scene: gl::Texture,
     probe: probe::Probe,
-    pub shake: bool,
+
     glyphs: Vec<fontdue::Metrics>,
     data: Vec<f32>,
 }
@@ -84,7 +85,17 @@ impl Render {
             g.get_program_info_log(program)
         );
         g.use_program(Some(program));
-        let model = vehicle::Model::load(&g, program, include_bytes!("../assets/fastback.glb"));
+        let files: [&[u8]; 5] = [
+            include_bytes!("../assets/fastback.glb"),
+            include_bytes!("../assets/placeholders/08-longbow.glb"),
+            include_bytes!("../assets/placeholders/10-crossfire.glb"),
+            include_bytes!("../assets/placeholders/11-revenant.glb"),
+            include_bytes!("../assets/placeholders/12-sundowner.glb"),
+        ];
+        let models = files
+            .iter()
+            .map(|file| vehicle::Model::load(&g, program, file))
+            .collect();
         let stream = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(stream));
         g.bind_buffer(gl::ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
@@ -152,11 +163,11 @@ impl Render {
         );
         g.generate_mipmap(gl::TEXTURE_2D);
         Self {
-            model,
+            models,
             stream,
             rig: garage::Rig::default(),
             probe: probe::Probe::new(&g, program),
-            shake: true,
+
             atlas,
             scene,
             glyphs,
@@ -221,6 +232,9 @@ impl Render {
         let a = vec3(x, y, 0.);
         let b = a + Vec3::X * w;
         self.quad(a, b, b + Vec3::Y * h, a + Vec3::Y * h, c)
+    }
+    pub fn uv_overlay(&mut self) {
+        self.uv(-1., 0., 0., 0.);
     }
     fn uv(&mut self, u: f32, v: f32, w: f32, h: f32) {
         let base = self.data.len() - 48;
@@ -324,7 +338,7 @@ impl Render {
     pub fn hud(&mut self, w: f32) {
         self.draw(Mat4::orthographic_rh_gl(0., w, 720., 0., -1., 1.), 2)
     }
-    pub fn view(&mut self, viewport: [i32; 4], t: &Track, cars: &[Car; 2], id: usize, menu: bool) {
+    pub fn view(&mut self, viewport: [i32; 4], t: &Track, cars: &[Car], id: usize, menu: bool) {
         let [x, y, w, h] = viewport;
         unsafe {
             self.gl.viewport(x, y, w, h);
@@ -346,30 +360,29 @@ impl Render {
         self.draw(Mat4::IDENTITY, 0);
         let c = &cars[id];
         let z = c.p.z;
-        let slope = (t.x(z + 19.) - t.x(z)) / 19.;
-        let rush = (c.v.z / 85.).clamp(0., 1.);
+        let rush = (c.speed() / 306.).clamp(0., 1.);
         let drop = (-c.p.y).clamp(0., 22.);
+        let heading = if c.wait > 0. {
+            t.heading(c.progress())
+        } else {
+            c.camera_yaw
+        };
+        let forward = vec3(heading.sin(), 0., heading.cos());
         let mut eye = vec3(
-            c.p.x - 7.5 * slope + c.impact * (z * 4.).sin(),
+            c.p.x + c.impact * (z * 4.).sin(),
             4.7 - rush * 1.38 + c.p.y.max(0.) * 0.55 + drop * 0.15,
-            z - 9.5 - rush,
-        );
-        let mut target = vec3(
-            c.p.x + 13. * slope + c.yaw * 1.2,
-            1.35 + c.p.y.max(0.) * 0.35 - drop * 1.55,
-            z + 13.,
-        );
-        if self.shake {
-            let kick = c.boost_kick();
-            eye += kick;
-            target -= kick * 1.25;
-        }
-        let cabin = self.rig.cockpit && c.wait <= 0.;
-        let mut up = vec3(c.bank * 0.075, 1., 0.);
+            z,
+        ) - forward * (9.5 + rush);
+        let mut target = vec3(c.p.x, 1.35 + c.p.y.max(0.) * 0.35 - drop * 1.55, z) + forward * 13.;
+        let kick = c.boost_kick();
+        eye += kick;
+        target -= kick * 1.25;
+        let cabin = self.rig.cockpit && self.rig.model[id] == 0 && c.wait <= 0.;
+        let mut up = Vec3::Y + vec3(forward.z, 0., -forward.x) * c.bank * 0.075;
         let mut fov = 0.95 + rush * 0.30;
         if menu || cabin {
             (eye, target, up, fov) = self.rig.camera(c, w as f32 / h as f32);
-            if cabin && !menu && self.shake {
+            if cabin && !menu {
                 let kick = c.boost_kick() * 0.12;
                 eye += kick;
                 target += kick * 0.6;
@@ -381,21 +394,18 @@ impl Render {
                 g.get_uniform_location(self.program, "eye").as_ref(),
                 &eye.to_array(),
             );
-            for (n, car) in cars.iter().enumerate() {
-                g.uniform_3_f32_slice(
-                    g.get_uniform_location(self.program, &format!("racers[{n}]"))
-                        .as_ref(),
-                    &if menu && n != id {
-                        [0., -999., 0.]
-                    } else {
-                        car.p.to_array()
-                    },
-                );
-            }
-            g.uniform_3_f32(
-                g.get_uniform_location(self.program, "headlights").as_ref(),
-                cars[0].yaw,
-                cars[1].yaw,
+            let poses: [[f32; 4]; 4] = std::array::from_fn(|n| match cars.get(n) {
+                Some(car) if (!menu && car.finish.is_none()) || n == id => {
+                    car.p.extend(car.yaw).to_array()
+                }
+                _ => [0., -999., 0., 0.],
+            });
+            g.uniform_4_f32_slice(
+                g.get_uniform_location(self.program, "racers[0]").as_ref(),
+                poses.as_flattened(),
+            );
+            g.uniform_1_f32(
+                g.get_uniform_location(self.program, "lamps").as_ref(),
                 self.rig.lamps,
             );
             g.uniform_1_i32(
@@ -582,20 +592,46 @@ impl Render {
                 }
             }
         }
-        let world_len = self.data.len();
-        let other = 1 - id;
-        let tint = if other == 0 { CY } else { PK };
-
-        let solid = (self.data.len() / 8) as i32;
-        self.ribbon(&cars[other], tint, true);
-        unsafe {
-            self.capture(
-                c.p + Vec3::Y * 0.83,
-                viewport,
-                solid,
-                Some((&cars[other], other)),
-            );
+        for &(at, offset) in t.blocks {
+            let z = at as f32;
+            let p = vec3(t.x(z) + offset - 4., 0., z - 0.8);
+            let w = Vec3::X * 8.;
+            let h = Vec3::Y * 1.65;
+            let d = Vec3::Z * 1.6;
+            for (a, b) in [
+                (p, p + w),
+                (p + w, p + w + d),
+                (p + w + d, p + d),
+                (p + d, p),
+            ] {
+                self.quad(a, b, b + h, a + h, 0x481535);
+                self.quad(a + h * 0.91, b + h * 0.91, b + h, a + h, PK);
+            }
+            self.quad(p + h, p + h + w, p + h + w + d, p + h + d, 0x981a3f);
+            for i in 0..7 {
+                let a = p + Vec3::X * (i as f32 + 0.1) - Vec3::Z * 0.02;
+                let b = a + Vec3::X * 0.48;
+                let v = vec3(0.8, 1.46, 0.);
+                self.quad(a, b, b + v, a + v, GOLD);
+            }
         }
+        let world_len = self.data.len();
+        let solid = (world_len / 8) as i32;
+        for (n, car) in cars.iter().enumerate() {
+            if n != id && car.finish.is_none() {
+                self.ribbon(car, TINT[n], true);
+            }
+        }
+        unsafe {
+            self.capture(c.p + Vec3::Y * 0.83, viewport, solid, cars, id);
+        }
+        // Avoid filling the chase camera with a trailing driver's bonnet.
+        let visible = |n: usize, car: &Car| {
+            let delta = car.p - c.p;
+            let behind = -delta.dot(forward);
+            let lateral = delta.cross(forward).y.abs();
+            n == id || (car.finish.is_none() && (cabin || !(behind > 2.5 && lateral < 2.4)))
+        };
         self.data.truncate(world_len);
         self.draw(matrix, 1);
         unsafe {
@@ -606,15 +642,19 @@ impl Render {
                     g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
                     g.depth_mask(false);
                 }
-                for n in [other, id] {
-                    self.draw_vehicle(&cars[n], n, false, glass);
+                for (n, car) in cars.iter().enumerate() {
+                    if visible(n, car) {
+                        self.draw_vehicle(car, n, false, glass);
+                    }
                 }
             }
             g.depth_mask(true);
             g.disable(gl::BLEND);
         }
         for (n, car) in cars.iter().enumerate() {
-            self.ribbon(car, if n == 0 { CY } else { PK }, n != id);
+            if car.finish.is_none() && visible(n, car) {
+                self.ribbon(car, TINT[n], n != id);
+            }
         }
         self.draw(matrix, 4);
         unsafe {
@@ -649,6 +689,8 @@ impl Render {
                 g.depth_mask(true);
                 g.disable(gl::BLEND);
             };
+            g.enable(gl::SCISSOR_TEST);
+            g.scissor(x, y, w, h);
             g.clear_color(0., 0., 0., 0.);
             g.clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
             show(matrix * Mat4::from_scale(reflect), eye * reflect);
@@ -656,6 +698,7 @@ impl Render {
             g.copy_tex_image_2d(gl::TEXTURE_2D, 0, gl::RGB, x, y, w, h, 0);
             g.generate_mipmap(gl::TEXTURE_2D);
             g.clear(gl::DEPTH_BUFFER_BIT);
+            g.disable(gl::SCISSOR_TEST);
             g.uniform_3_f32_slice(loc("eye").as_ref(), &eye.to_array());
             g.uniform_3_f32_slice(loc("centre").as_ref(), &c.p.to_array());
             g.uniform_matrix_4_f32_slice(
@@ -728,7 +771,7 @@ impl Render {
                     let width = if wing {
                         0.08 + strength * 0.27
                     } else {
-                        0.19 + strength * if rival { 0.64 } else { 0.48 }
+                        0.14 + strength * if rival { 0.34 } else { 0.32 }
                     };
                     let half = rot * Vec3::X * width * (1. + age * 0.25);
                     let linear = |tint: u32| {
@@ -751,7 +794,7 @@ impl Render {
                     } else {
                         linear(color).lerp(linear(GOLD), gold)
                     } * strength
-                        * if rival && !wing { 1.24 } else { 1. };
+                        * if rival && !wing { 0.54 } else { 0.83 };
                     if let Some(([a, b], prev, old)) = last {
                         self.quad(a, b, center + half, center - half, 0);
                         self.uv(-1., prev, 2., age - prev);

@@ -1,4 +1,5 @@
 mod audio;
+mod pads;
 mod race;
 mod render;
 use glow::HasContext;
@@ -11,23 +12,36 @@ use sdl2::{
 };
 use std::time::Instant;
 
-fn grid() -> [Car; 2] {
-    [Car::new(-2.), Car::new(2.)]
+const BINDINGS: [[S; 5]; 4] = [
+    [S::A, S::D, S::W, S::S, S::Space],
+    [S::Left, S::Right, S::Up, S::Down, S::RShift],
+    [S::J, S::L, S::I, S::K, S::U],
+    [S::Kp4, S::Kp6, S::Kp8, S::Kp5, S::Kp0],
+];
+fn grid(players: usize) -> Vec<Car> {
+    let count = players.max(2);
+    (0..count)
+        .map(|i| Car::new((i as f32 - (count - 1) as f32 * 0.5) * 3.6))
+        .collect()
 }
 fn race_click(
     (x, y): (i32, i32),
     (w, h): (u32, u32),
-    split: bool,
+    players: usize,
     paused: bool,
     finished: bool,
 ) -> Option<K> {
     if w < 2 || h < 2 {
         return None;
     }
-    let scale = 720. / h as f32;
-    let width = (w / if split { 2 } else { 1 }) as f32 * scale;
-    let x = (x as f32 * scale) % width;
-    let y = y as f32 * scale;
+    let panels = if paused || finished { 1 } else { players };
+    let [l, t, vw, vh] = (0..panels)
+        .map(|id| viewport(id, panels, (w, h)))
+        .find(|&[l, t, vw, vh]| (l..l + vw).contains(&x) && (t..t + vh).contains(&y))?;
+    let scale = 720. / vh as f32;
+    let width = vw as f32 * scale;
+    let x = (x - l) as f32 * scale;
+    let y = (y - t) as f32 * scale;
     if !finished && !paused {
         return (x > width - 55. && y < 52.).then_some(K::P);
     }
@@ -89,23 +103,34 @@ fn main() -> Result<(), String> {
     };
     let mut motor = audio::Motor::open(&sdl);
     let mut muted = false;
+    let mut pads = pads::Pads::new(&sdl);
     let mut events = sdl.event_pump()?;
-    let mut cars = grid();
+    let mut cars = grid(4);
     let mut level = 0;
-    let mut split = false;
+    let mut players = 1;
     let mut menu = true;
     let mut paused = false;
     let mut time = -3.;
-    let mut win = None;
+    let mut finished = false;
     let mut last = Instant::now();
     let mut acc = 0.;
-    let mut steering = [0f32; 2];
+    let mut steering = [0f32; 4];
     let preview = std::env::args().nth(1).filter(|v| {
         matches!(
             v.as_str(),
             "--menu"
                 | "--map"
                 | "--cars"
+                | "--cars2"
+                | "--cars3"
+                | "--cars4"
+                | "--four"
+                | "--three"
+                | "--switchback"
+                | "--barriers"
+                | "--results"
+                | "--waiting"
+                | "--obstacle"
                 | "--controls"
                 | "--split"
                 | "--solo"
@@ -119,48 +144,87 @@ fn main() -> Result<(), String> {
     });
     if let Some(name) = preview.as_deref() {
         r.rig.preview(name);
-        split = preview.as_deref() == Some("--split");
-        menu = !matches!(name, "--driver" | "--solo" | "--split" | "--gap");
+        players = match name {
+            "--split" | "--cars2" => 2,
+            "--cars3" | "--three" => 3,
+            "--cars4" | "--four" | "--waiting" | "--results" => 4,
+            _ => 1,
+        };
+        if players >= 3 {
+            r.rig.model = [0, 1, 2, 4];
+            r.rig.paint = [0; 4];
+        }
+        menu = !matches!(
+            name,
+            "--driver"
+                | "--solo"
+                | "--split"
+                | "--gap"
+                | "--four"
+                | "--three"
+                | "--waiting"
+                | "--results"
+                | "--obstacle"
+        );
+        level = match name {
+            "--switchback" => 5,
+            "--barriers" | "--obstacle" => 6,
+            _ => 0,
+        };
+        r.rig.select_map(level);
         time = 2.;
         if !menu {
-            let start = if preview.as_deref() == Some("--gap") {
-                479.
-            } else {
-                102.
+            cars = grid(players);
+            let start = match name {
+                "--gap" => 479.,
+                "--obstacle" => 105.,
+                _ => 102.,
             };
+            let track = &TRACKS[level];
             for car in &mut cars {
                 car.p.z = start;
-                car.p.x += TRACKS[0].x(start);
+                car.p.x += track.x(start);
                 car.v.z = 61.;
             }
             for _ in 0..93 {
-                let k = cars[1].ai(&TRACKS[0]);
-                let mut left = cars[0].ai(&TRACKS[0]);
-                left.steer =
-                    ((TRACKS[0].x(cars[0].p.z + 19.) - 1.8 - cars[0].p.x) / 19.).atan() / 0.78;
-                tick(&mut cars, &TRACKS[0], [left, k]);
+                let keys: Vec<_> = cars.iter().map(|c| c.ai(track)).collect();
+                tick(&mut cars, track, keys);
             }
             time = cars[0].p.z / 38.;
+            if matches!(name, "--waiting" | "--results") {
+                finished = name == "--results";
+                for (i, c) in cars.iter_mut().enumerate() {
+                    if i == 0 || finished {
+                        c.finish = Some(17.2 + i as f32 * 0.65);
+                        c.p.z = track.end();
+                        c.p.x = track.x(track.end());
+                        c.v = glam::Vec3::ZERO;
+                        c.trail.clear();
+                    }
+                }
+            }
         }
     }
     if reel {
+        cars = grid(1);
         menu = tour;
         time = 0.;
     }
     'game: loop {
         for e in events.poll_iter() {
+            let e = pads.translate(e, players, menu.then_some(r.rig.page), finished);
             if menu {
-                match r.rig.navigate(&e, window.size(), &mut level, &mut split) {
+                match r.rig.navigate(&e, window.size(), &mut level, &mut players) {
                     Action::Quit => break 'game,
                     Action::None => continue,
                     Action::Start => {
                         r.rig.start();
                         menu = false;
                         paused = false;
-                        cars = grid();
-                        steering = [0.; 2];
+                        cars = grid(players);
+                        steering = [0.; 4];
                         time = -3.;
-                        win = None;
+                        finished = false;
                         continue;
                     }
                 }
@@ -179,7 +243,7 @@ fn main() -> Result<(), String> {
                     ..
                 } => {
                     let (w, h) = window.size();
-                    let Some(k) = race_click((x, y), (w, h), split, paused, win.is_some()) else {
+                    let Some(k) = race_click((x, y), (w, h), players, paused, finished) else {
                         continue;
                     };
                     k
@@ -190,29 +254,29 @@ fn main() -> Result<(), String> {
                 K::Escape => {
                     r.rig.start();
                     menu = true;
-                    cars = grid();
-                    steering = [0.; 2];
+                    cars = grid(4);
+                    steering = [0.; 4];
                 }
                 K::H => r.rig.toggle_lights(),
                 K::C => r.rig.cockpit = !r.rig.cockpit,
                 K::M => muted = !muted,
-                K::V => r.shake = !r.shake,
-                K::P if !menu && win.is_none() => paused = !paused,
-                K::N if !menu && win.is_some() => {
+
+                K::P if !menu && !finished => paused = !paused,
+                K::N if !menu && finished => {
                     level = (level + 1) % TRACKS.len();
-                    cars = grid();
-                    steering = [0.; 2];
+                    cars = grid(players);
+                    steering = [0.; 4];
                     time = -3.;
-                    win = None;
+                    finished = false;
                 }
-                K::Return | K::R => {
+                K::R if paused || finished => {
                     r.rig.start();
                     menu = false;
                     paused = false;
-                    cars = grid();
-                    steering = [0.; 2];
+                    cars = grid(players);
+                    steering = [0.; 4];
                     time = -3.;
-                    win = None;
+                    finished = false;
                 }
                 _ => {}
             }
@@ -236,17 +300,12 @@ fn main() -> Result<(), String> {
             acc = 0.;
             for _ in 0..4 {
                 let c = &cars[0];
-                let look = 6. + c.v.z * 0.23;
-                let k = Input {
-                    steer: if (1.6..1.76).contains(&time) {
-                        -0.87
-                    } else {
-                        ((t.x(c.p.z + look) - 1.65 - c.p.x) / look).atan() / 0.78
-                    },
-                    gas: time < 1.6 || c.p.z > 270.,
-                    jump: (533.0..540.).contains(&c.p.z),
-                    brake: (1.76..2.38).contains(&time),
-                };
+                let mut k = c.ai(t);
+                k.gas = time < 1.6 || c.p.z > 270.;
+                k.brake = (1.76..2.38).contains(&time);
+                if (1.6..1.76).contains(&time) {
+                    k.steer = -0.87;
+                }
                 let k2 = cars[1].ai(t);
                 tick(&mut cars, t, [k, k2]);
                 time += DT;
@@ -263,18 +322,16 @@ fn main() -> Result<(), String> {
             if !paused || menu {
                 r.rig.advance(DT);
             }
-            if !menu && !paused && win.is_none() {
+            if !menu && !paused && !finished {
                 time += DT;
                 if time >= 0. {
-                    let k = input(S::A, S::D, S::W, S::S, S::Space);
-                    let k2 = if split {
-                        input(S::Left, S::Right, S::Up, S::Down, S::RShift)
-                    } else {
-                        cars[1].ai(t)
-                    };
-                    let mut controls = [k, k2];
-                    // Short taps make small corrections. Holding the key gives full lock.
-                    for i in 0..if split { 2 } else { 1 } {
+                    let mut controls = [Input::default(); 4];
+                    if players == 1 {
+                        controls[1] = cars[1].ai(t);
+                    }
+                    for i in 0..players {
+                        let [l, r, g, b, j] = BINDINGS[i];
+                        controls[i] = input(l, r, g, b, j);
                         let direction = controls[i].steer;
                         steering[i] = if direction == 0. {
                             0.
@@ -284,26 +341,18 @@ fn main() -> Result<(), String> {
                             direction * (steering[i].abs() + DT * 2.8).min(1.)
                         };
                         controls[i].steer = steering[i];
+                        pads.inputs(players, i, &mut controls[i]);
                     }
-                    tick(&mut cars, t, controls);
-                    if cars.iter().any(|c| c.p.z >= t.end() && c.wait <= 0.) {
-                        win = Some(
-                            if cars[0].wait <= 0.
-                                && (cars[1].wait > 0. || cars[0].p.z >= cars[1].p.z)
-                            {
-                                0
-                            } else {
-                                1
-                            },
-                        );
-                    }
+                    let n = cars.len();
+                    tick(&mut cars, t, &controls[..n]);
+                    finished = cars.iter().all(|c| c.finish.is_some());
                 }
             }
         }
         if let Some(m) = motor.as_mut() {
             m.lock().update(
                 &cars[0],
-                !muted && !menu && !paused && win.is_none() && time >= 0.,
+                !muted && !menu && !paused && cars[0].finish.is_none() && time >= 0.,
             );
         }
         let (w, h) = window.drawable_size();
@@ -314,26 +363,38 @@ fn main() -> Result<(), String> {
         unsafe {
             r.gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
         }
-        let count = if split && !menu { 2 } else { 1 };
-        let vw = w / count;
+        let count = if (menu && r.rig.page != Page::Cars) || (!menu && (paused || finished)) {
+            1
+        } else {
+            players
+        };
+        let order = standings(&cars);
         for i in 0..count {
-            let id = if menu { r.rig.player } else { i as usize };
-            let width = 720. * vw as f32 / h as f32;
-            r.view(
-                [(i * vw) as i32, 0, vw as i32, h as i32],
-                t,
-                &cars,
-                id,
-                menu,
-            );
+            let id = if menu && r.rig.page == Page::Inspect {
+                r.rig.player
+            } else if !menu && finished {
+                order[0]
+            } else {
+                i
+            };
+            let [x, y, vw, vh] = viewport(i, count, (w, h));
+            let width = 720. * vw as f32 / vh as f32;
+            let bottom = h as i32 - y - vh;
+            if menu && matches!(r.rig.page, Page::Map | Page::Controls) {
+                unsafe {
+                    r.gl.viewport(x, bottom, vw, vh);
+                }
+            } else {
+                r.view([x, bottom, vw, vh], t, &cars, id, menu);
+            }
             if menu {
-                r.menu(width, level, split);
+                r.menu(width, level, players, id);
             } else {
                 let c = &cars[id];
-                if !r.rig.cockpit || c.wait > 0. {
+                if !paused && !finished && (!r.rig.cockpit || r.rig.model[id] != 0 || c.wait > 0.) {
                     r.gauge(width, c);
                 }
-                let tint = if id == 0 { CY } else { PK };
+                let tint = TINT[id];
                 r.rect(0., 0., width, 61., 0x07081a);
                 r.rect(20., 48., width - 40., 2., 0x313052);
                 r.text(20., 16., 2.4, &format!("P{}   {}", id + 1, t.name), tint);
@@ -341,10 +402,10 @@ fn main() -> Result<(), String> {
                     width - 158.,
                     16.,
                     2.4,
-                    &format!("{:06.2}", time.max(0.)),
+                    &format!("{:06.2}", c.finish.unwrap_or(time).max(0.)),
                     WHITE,
                 );
-                if !paused && win.is_none() {
+                if !paused && !finished {
                     for x in [width - 38., width - 28.] {
                         r.rect(x, 16., 5., 18., WHITE);
                     }
@@ -355,18 +416,18 @@ fn main() -> Result<(), String> {
                         45. + n as f32 * 5.,
                         (width - 40.) * (car.progress() / t.end()).clamp(0., 1.),
                         3.,
-                        if n == 0 { CY } else { PK },
+                        TINT[n],
                     );
                 }
-                let rank = if c.progress() > cars[1 - id].progress()
-                    || (c.progress() == cars[1 - id].progress() && id == 0)
-                {
-                    "1 / 2"
-                } else {
-                    "2 / 2"
-                };
-                r.text(width * 0.5 - 23., 17., 2., rank, WHITE);
-                if c.boost > 0. || c.timed {
+                let rank = order.iter().position(|&n| n == id).unwrap() + 1;
+                r.center(
+                    width / 2.,
+                    17.,
+                    2.,
+                    &format!("{} / {}", rank, cars.len()),
+                    WHITE,
+                );
+                if !paused && !finished && (c.boost > 0. || c.timed) {
                     r.text(
                         width * 0.5 - 82.,
                         87.,
@@ -382,43 +443,61 @@ fn main() -> Result<(), String> {
                         0xffc145,
                     );
                 }
+                if paused || finished {
+                    r.rect(0., 0., width, 720., 0x06091b);
+                    r.uv_overlay();
+                }
                 let msg = if paused {
                     "PAUSED".into()
-                } else if let Some(n) = win {
-                    if !split && n == 1 {
+                } else if finished {
+                    if players == 1 && order[0] == 1 {
                         "CPU WINS".into()
                     } else {
-                        format!("P{} WINS", n + 1)
+                        format!("P{} WINS", order[0] + 1)
                     }
+                } else if c.finish.is_some() {
+                    format!("FINISHED  #{}", rank)
                 } else if time < 0. {
                     format!("{}", (-time).ceil())
-                } else if c.wait > 0. {
-                    format!("RESET {:.1}", c.wait)
+                } else if c.yaw.cos() < -0.1 && c.wait <= 0. {
+                    "WRONG WAY".into()
                 } else if time < 0.6 {
                     "GO".into()
                 } else {
                     String::new()
                 };
                 if !msg.is_empty() {
-                    let x = width * 0.5 - msg.len() as f32 * 17.;
-                    r.rect(x - 15., 152., width - 2. * x + 30., 62., 0x08091d);
-                    r.text(x, 166., 5., &msg, WHITE);
+                    let size = (width / 100.).min(4.5);
+                    r.rect(width / 2. - 190., 152., 380., 62., 0x08091d);
+                    r.center(width / 2., 166., size, &msg, WHITE);
                 }
-                if win.is_some() || paused {
+                if finished || paused {
                     let size = (width / 520.).min(1.);
                     let x = width * 0.5 - 210. * size;
-                    let labels = if win.is_some() {
-                        r.rect(x, 225., 420. * size, 44., 0x070914);
-                        r.text(
-                            x + 15. * size,
-                            239.,
-                            2. * size,
-                            &format!(
-                                "Time  {:.2} s       Falls  P1 {}   P2 {}",
-                                time, cars[0].falls, cars[1].falls
-                            ),
-                            WHITE,
-                        );
+                    let labels = if finished {
+                        for (place, &n) in order.iter().enumerate() {
+                            let y = 345. + place as f32 * 42.;
+                            let who = if players == 1 && n == 1 {
+                                "CPU".into()
+                            } else {
+                                format!("P{}", n + 1)
+                            };
+                            r.rect(x, y, 414. * size, 39., 0x070914);
+                            r.text(
+                                x + 18. * size,
+                                y + 11.,
+                                2.1 * size,
+                                &format!("{}     {}", place + 1, who),
+                                TINT[n],
+                            );
+                            r.text(
+                                x + 263. * size,
+                                y + 11.,
+                                2.1 * size,
+                                &format!("{:.3} s", cars[n].finish.unwrap()),
+                                WHITE,
+                            );
+                        }
                         ["Rematch", "Next map", "Menu"]
                     } else {
                         ["Resume", "Restart", "Menu"]
@@ -441,7 +520,7 @@ fn main() -> Result<(), String> {
                         );
                     }
                 }
-                if c.wait <= 0. && !c.air && win.is_none() && !paused {
+                if c.wait <= 0. && !c.air && c.finish.is_none() && !paused {
                     if let Some((start, end)) = t.gaps.iter().find(|&&(a, _)| a as f32 > c.p.z) {
                         let d = *start as f32 - c.p.z;
                         if d < 95. {
@@ -465,7 +544,8 @@ fn main() -> Result<(), String> {
                         }
                     }
                 }
-                if split {
+                if count > 1 {
+                    r.rect(0., 0., width, 3., 0x08091d);
                     r.rect(0., 0., 3., 720., 0x08091d);
                 }
             }
@@ -516,19 +596,22 @@ fn main() -> Result<(), String> {
 }
 
 #[test]
-fn pointer_actions_on_either_half() {
-    for dx in [0, 640] {
-        for (x, y, paused, finished, key) in [
-            (610, 21, false, false, K::P),
-            (184, 305, true, false, K::P),
-            (309, 305, true, false, K::R),
-            (309, 305, false, true, K::N),
-            (462, 305, false, true, K::Escape),
-        ] {
+fn pointer_actions_on_all_panels() {
+    for n in 1..=4 {
+        for id in 0..n {
+            let [x, y, w, _] = viewport(id, n, (1280, 720));
             assert_eq!(
-                race_click((dx + x, y), (1280, 720), true, paused, finished),
-                Some(key)
+                race_click((x + w - 10, y + 9), (1280, 720), n, false, false),
+                Some(K::P)
             );
         }
+        assert_eq!(
+            race_click((640, 305), (1280, 720), n, false, true),
+            Some(K::N)
+        );
+        assert_eq!(
+            race_click((640, 305), (1280, 720), n, true, false),
+            Some(K::R)
+        );
     }
 }

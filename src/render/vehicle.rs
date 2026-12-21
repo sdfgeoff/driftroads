@@ -45,7 +45,9 @@ impl Mesh {
         for node in scene.nodes() {
             result.visit(node, Mat4::IDENTITY, 0, file.blob.as_deref().unwrap());
         }
-        result.digits();
+        if result.found[5] {
+            result.digits();
+        }
         result
     }
     fn visit(&mut self, node: gltf::Node, parent: Mat4, parent_part: usize, bin: &[u8]) {
@@ -71,18 +73,22 @@ impl Mesh {
             let base = pbr.base_color_factor();
             let emission =
                 Vec3::from_array(mat.emissive_factor()) * mat.emissive_strength().unwrap_or(1.);
-            let special = [
-                "Paint",
-                "Headlight",
-                "Tail",
-                "Jet",
-                "Stripe",
-                "Glass",
-                "Dash",
-            ]
-            .iter()
-            .position(|p| label.starts_with(p))
-            .map_or(0, |i| i + 1);
+            let special = if label == "Body colour" {
+                8
+            } else {
+                [
+                    "Paint",
+                    "Headlight",
+                    "Tail",
+                    "Jet",
+                    "Stripe",
+                    "Glass",
+                    "Dash",
+                ]
+                .iter()
+                .position(|p| label.starts_with(p))
+                .map_or(0, |i| i + 1)
+            };
             let maps = Maps {
                 glass: mat.alpha_mode() == gltf::material::AlphaMode::Blend
                     || label.starts_with("Glass"),
@@ -305,6 +311,7 @@ impl Render {
     pub(super) unsafe fn draw_vehicle(&self, c: &Car, id: usize, probe: bool, glass: bool) {
         let g = &self.gl;
         let rig = &self.rig;
+        let model = &self.models[rig.model[id]];
         let loc = |n: &str| g.get_uniform_location(self.program, n);
         g.uniform_1_i32(loc("mode").as_ref(), if probe { 8 } else { 7 });
         let base = car_matrix(c);
@@ -314,13 +321,13 @@ impl Render {
             Quat::from_rotation_y(-rig.doors[1] * 62f32.to_radians()),
             Quat::from_rotation_x(-rig.lamps * 28f32.to_radians()),
             Quat::from_rotation_x(-rig.lamps * 28f32.to_radians()),
-            Quat::from_rotation_z(-c.yaw * 1.7),
+            Quat::from_rotation_z(-c.wheel * 0.54),
             Quat::from_rotation_x(c.flap * 19f32.to_radians()),
             Quat::from_rotation_z((130. - 260. * (c.speed() / 360.).min(1.)).to_radians()),
             Quat::from_rotation_z((130. - 260. * c.charge / 4.).to_radians()),
         ];
         let pose = std::array::from_fn::<_, { PARTS.len() }, _>(|i| {
-            let pivot = self.model.pivots[i];
+            let pivot = model.pivots[i];
             (base
                 * Mat4::from_translation(pivot)
                 * Mat4::from_quat(rotations[i])
@@ -336,8 +343,8 @@ impl Render {
             c.braking as i32 as f32,
             (c.boost > 0.) as i32 as f32,
         );
-        g.bind_vertex_array(Some(self.model.vao));
-        for b in &self.model.batches {
+        g.bind_vertex_array(Some(model.vao));
+        for b in &model.batches {
             if b.glass != glass {
                 continue;
             }

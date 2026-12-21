@@ -2,22 +2,31 @@
 
 Native arcade hover racing with Rust, glow, glam and SDL2. Requires Cargo, SDL2 development libraries and OpenGL 3.3 core. Run `cargo run --release`.
 
-1. Choose Single player or Split screen, pick a map, then choose paint for each player. There is one chassis with four finishes. Click a row or use arrows and Enter. Right-click or Escape goes back. Controls opens a separate key guide.
-2. Player 1 uses A/D to steer, W to boost, S to brake and Space to jump.
-3. Player 2 uses Left/Right to steer, Up to boost, Down to brake and Right Shift to jump.
-4. V toggles the brief boost camera shake. P pauses, R restarts and Escape returns to the menu or quits from there.
+Choose single-player against the CPU or two to four local players. Pick a course from the large route preview. All drivers can select their cars and colours together with the controls below or click in their own panel. The last Ready starts the countdown. Changing a choice clears that player's ready state. Escape or right-click goes back.
 
-Cars automatically accelerate to cruising speed. Gold stripes mark the launch area. A cyan JUMP cue predicts a reachable landing at your present velocity. Aim before takeoff. Steering in flight rotates your car and sets up your landing. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. First across the white gate wins.
+| Player | Steer / choose car | Boost / next colour | Brake / previous colour | Jump / ready |
+| --- | --- | --- | --- | --- |
+| 1 | A / D | W | S | Space |
+| 2 | Left / Right | Up | Down | Right Shift |
+| 3 | J / L | I | K | U |
+| 4 | Numpad 4 / 6 | Numpad 8 | Numpad 5 | Numpad 0 |
+
+1. SDL gamepads fill seats from the last player backwards. With one pad and two players, player 2 gets the pad. Use the D-pad to select, A to confirm or jump, left stick to steer, right trigger to boost, left trigger to brake and Start to pause. The keyboard remains active.
+2. The Fastback has a detailed interior and working instruments. Longbow, Crossfire, Revenant and Sundowner use the approved [static placeholders](assets/placeholders/README.md) and share the Fastback handling. Inspect and cockpit view are available on the Fastback.
+3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
+4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
+
+Cars automatically accelerate to cruising speed. Gold stripes mark the launch area. A cyan JUMP cue predicts a reachable landing at your present velocity. Aim before takeoff. Steering in flight rotates your car and sets up your landing. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Finish times lock individually and finished cars leave the other drivers’ paths.
 
 ## Development
 
-Run `cargo test` for simulations. With SDL's offscreen driver available, run `SDL_VIDEODRIVER=offscreen cargo run --release -- --split` to render a preview into `target/preview.ppm`. Other previews use `--menu`, `--solo` and `--gap`.
+Run `cargo test` for simulations. With SDL's offscreen driver available, run `SDL_VIDEODRIVER=offscreen cargo run --release -- --split` to render a preview into `target/preview.ppm`. Other previews include `--menu`, `--solo`, `--gap`, `--cars2`, `--cars3`, `--cars4`, `--three`, `--four`, `--obstacle`, `--switchback` and `--barriers`. The `--waiting` and `--results` previews use staged finish times for layout checks.
 
-Course data lives in TRACKS in src/race.rs. Each node sets a lateral offset in units of 10 metres, spaced 128 metres apart. Width is the road half-width in metres. Each gap is a pair of longitudinal distances in metres, including the start and excluding the end. Keep launch and landing zones straight with enough space for acceleration after a reset.
+Course data lives in TRACKS in src/race.rs. Nodes are spaced 128 metres apart. Standard courses use offsets in units of 10 metres. On Switchback the sign of the change between nodes selects a straight or a 45-degree diagonal. Smoothed transitions between opposite diagonals produce 90-degree bends. The route preview exaggerates lateral offsets for visibility. Barricade adds striped obstacles that can be passed on either side or jumped. Course progress uses the longitudinal axis, so full loops require a different course representation. Width is the road half-width in metres. Each gap is a pair of longitudinal distances in metres, including the start and excluding the end. Keep launch and landing zones straight with enough space for acceleration after a reset.
 
 ## Speed and jump timing
 
-1. Tap to make small steering corrections. Hold to reach full steering lock. The straight-line cruise speed is 216 km/h. Tap W or Up on the road to spend one of four charges for 1.15 seconds of boost. Release and tap again after the burst ends. Braking cancels the burst and raises the rear wing.
+1. Tap to make small steering corrections. Hold to reach full steering lock. The straight-line cruise speed is 216 km/h. Tap boost on the road to spend one of four charges for 1.15 seconds of boost. Release and tap again after the burst ends. Braking cancels the burst and raises the rear wing.
 2. Jump during the final eight metres before a gap and land safely to earn 1.15 seconds of overdrive, reaching up to 317 km/h. The gold NOW cue marks this window when the estimated landing is safe.
 3. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
 
@@ -32,9 +41,9 @@ Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired b
 
 ## Vehicle rendering
 
-The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. It drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each viewport captures the track, buildings, opponent and trails around its local car. Both cars in that viewport share a 128-pixel-per-face capture.
+The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. It drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each viewport captures the track, buildings, nearby rivals and trails around its local car. All cars in that viewport share a 128-pixel-per-face capture.
 
-1. Choose Inspect on the car screen. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
+1. Choose Inspect on the Fastback selection screen. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. In a race, C switches between the chase camera and cockpit. H toggles the headlights. The camera and lights are shared in split screen.
 3. See [asset build instructions](art/README.md) for the editable Blender master and runtime export. For studio renders run `blender -b art/Fastback.blend -P art/studio.py -- match bow front inside radio`. The outputs go to `target/studio/`.
 4. Additional preview flags include `--map`, `--cars`, `--controls`, `--garage`, `--front`, `--interior`, `--console` and `--driver`. Use `--tour` for a silent 20-second inspection video stream in the same frame format as `--reel`.

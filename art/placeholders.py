@@ -11,9 +11,12 @@ out.mkdir(parents=True, exist_ok=True)
 def material(name, color, light=False):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*color, 1)
+    mat.use_nodes = True
+    shader = mat.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = (*color, 1)
+    shader.inputs["Metallic"].default_value = .48 if name == "Body colour" else .1
+    shader.inputs["Roughness"].default_value = .29
     if light:
-        mat.use_nodes = True
-        shader = mat.node_tree.nodes.get("Principled BSDF")
         shader.inputs["Emission Color"].default_value = (*color, 1)
         shader.inputs["Emission Strength"].default_value = 1.0
     return mat

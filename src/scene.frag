@@ -10,7 +10,8 @@ flat in vec2 material;
 uniform sampler2D albedoMap, normalMap, surfaceMap, aoMap, emissiveMap;
 uniform vec4 driver;
 uniform vec2 signals;
-uniform vec3 headlights;
+uniform float lamps;
+const vec3 team[4]=vec3[4](vec3(.03,.92,1.),vec3(1.,.014,.23),vec3(1.,.58,.02),vec3(.33,1.,.12));
 uniform int cabin;
 uniform int finish;
 uniform int studio;
@@ -33,7 +34,7 @@ uniform int mode;
 uniform sampler2D tex;
 uniform samplerCube probe;
 uniform vec3 eye;
-uniform vec3 racers[2];
+uniform vec4 racers[4];
 uniform float rush;
 uniform float tilt;
 
@@ -89,7 +90,7 @@ void main(){
     deck+=vec3(.0,.16,.22)*exp(-abs(dist-1.)*5.);
     float lanes=abs(floorPos.x);
     float glow=exp(-pow(abs(lanes-.85)/.65,2.)-pow(abs(floorPos.y-4.7)/2.7,2.));
-    deck+=vec3(.34,.42,.54)*glow*smoothstep(.52,1.,headlights.z);
+    deck+=vec3(.34,.42,.54)*glow*smoothstep(.52,1.,lamps);
     float grain=fract(sin(dot(floor(floorPos*160.),vec2(12.9,78.2)))*43758.54);
     deck+=grain*.016;
     c=mix(c,deck,smoothstep(.015,.27,-dir.y));
@@ -107,17 +108,17 @@ void main(){
  float grain=fract(sin(dot(floor(world.xz*vec2(7,60)),vec2(74.1,43.7)))*417.4);
  float gloss=exp(-abs(p.x-.57)*12.)*(.4+.6*grain);
  c+=vec3(.33,.063,.086)*gloss+vec3(.01,.02,.048)*grain;
- for(int i=0;i<2;i++){
- vec3 d=world-racers[i];
- vec2 f=vec2(sin(headlights[i]),cos(headlights[i]));
+ for(int i=0;i<4;i++){
+ vec3 d=world-racers[i].xyz;
+ vec2 f=vec2(sin(racers[i].w),cos(racers[i].w));
  float forward=dot(f,d.xz);
  float beam=abs(dot(vec2(f.y,-f.x),d.xz));
  float spread=0.47+0.15*max(forward,0.);
  float falloff=exp(-max(forward,0.)*.062-abs(d.y)*.33);
- c+=vec3(.57,.66,.73)*smoothstep(.5,1.,headlights.z)
+ c+=vec3(.57,.66,.73)*smoothstep(.5,1.,lamps)
    *smoothstep(2.,4.,forward)*exp(-pow(abs(beam-.619)/spread,2.))*falloff;
  float light=exp(-abs(d.x)*1.1-abs(d.z+.7)*.54-abs(d.y));
- c+=light*(i==0?vec3(.0,.78,1.):vec3(1.,.028,.26));
+ c+=light*team[i];
  }
  }else if(world.y>1. && rgb.r<.15){
  c+=vec3(.08,.02,.12)*exp(-abs(world.y)*.055);
@@ -150,15 +151,20 @@ void main(){
  vec3 base=color.rgb*rgb;
  vec3 emit=glow*texture(emissiveMap,tc).rgb;
  int kind=int(material.x+.5);
+ if(kind==8){
+    if(finish==1)base=vec3(.82,.025,.09);
+    if(finish==2)base=vec3(.43,.76,.99);
+    if(finish==3)base=vec3(.98,.34,.015);
+ }
  if(kind==1){
-    // Two paint variants share the same body panel and flake textures.
+    // Keep the paint texture and flake pattern across finishes.
     if(finish==1)base=base.bgr*vec3(1.,.27,.74);
     if(finish==2)base=base.bbb*vec3(.49,.85,1.);
     if(finish==3)base=base.bbb*vec3(1.,.38,.022);
  }
  if(kind==2)emit*=smoothstep(.55,.95,driver.y);
  if(kind==3)emit*=mix(.42,1.85,signals.x);
- if(kind==4)emit=mix(mix(vec3(.03,.92,1.),vec3(1.,.014,.23),driver.x),vec3(1.,.51,.04),signals.y)*(.57+driver.z*3.);
+ if(kind==4)emit=mix(team[int(driver.x)],vec3(1.,.51,.04),signals.y)*(.57+driver.z*3.);
  if(kind>=10){
     const int digits[10]=int[10](63,6,91,79,102,109,125,7,127,111);
     int index=kind-10;
@@ -205,7 +211,7 @@ void main(){
  float edge=abs(uv.x);
  float t=uv.y;
  alpha=pow(max(0.,1.-t),1.85)*exp(-edge*edge*3.4);
- c=rgb+vec3(.72)*max(rgb.r,max(rgb.g,rgb.b))*exp(-edge*edge*24.-t*10.);
+ c=rgb*.74+vec3(.37)*max(rgb.r,max(rgb.g,rgb.b))*exp(-edge*edge*24.-t*10.);
  }
  if(mode==5){
  vec2 d=p-.5;
@@ -221,7 +227,7 @@ void main(){
  bloom+=max(vec3(0.),textureLod(tex,p+u*13.,4.).rgb-.15)*.62;
  }
  if(studio==1)c=(c+bloom*.033)*(1.035-.38*dot(d,d));
- else c=(c+bloom*.108)*(1.08-.59*dot(d,d));
+ else c=(c+bloom*.067)*(1.08-.59*dot(d,d));
  }
  frag=vec4(c,alpha);
 }
