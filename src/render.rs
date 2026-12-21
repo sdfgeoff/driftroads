@@ -457,7 +457,7 @@ impl Render {
         let solid = (world_len / 8) as i32;
         for (n, car) in cars.iter().enumerate() {
             if n != id && car.finish.is_none() {
-                self.ribbon(car, TINT[n]);
+                self.ribbon(car, TINT[n], self.rig.model[n]);
             }
         }
         unsafe {
@@ -491,7 +491,7 @@ impl Render {
         }
         for (n, car) in cars.iter().enumerate() {
             if car.finish.is_none() && visible(n, car) {
-                self.ribbon(car, TINT[n]);
+                self.ribbon(car, TINT[n], self.rig.model[n]);
             }
         }
         self.draw(matrix, 4);
@@ -569,7 +569,7 @@ impl Render {
         self.rect(-1., -1., 2., 2., 0);
         self.draw(Mat4::IDENTITY, 5);
     }
-    fn ribbon(&mut self, c: &Car, color: u32) {
+    fn ribbon(&mut self, c: &Car, color: u32, model: usize) {
         if c.wait > 0. {
             return;
         }
@@ -589,9 +589,10 @@ impl Render {
                     let age = i as f32 / lifetime;
                     let rot = sample.rotation;
                     let origin = if wing {
-                        vehicle::TIP * vec3(side, 1., 1.) + Vec3::Y * sample.flap * 0.094
+                        vehicle::tip(model) * vec3(side, 1., 1.)
+                            + Vec3::Y * sample.flap * if model == 0 { 0.094 } else { 0. }
                     } else {
-                        vehicle::ENGINE * vec3(side, 1., 1.)
+                        vehicle::engine(model) * vec3(side, 1., 1.)
                     };
                     let flare = if wing {
                         side * age * strength * 1.3
