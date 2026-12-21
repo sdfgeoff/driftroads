@@ -457,7 +457,7 @@ impl Render {
         let solid = (world_len / 8) as i32;
         for (n, car) in cars.iter().enumerate() {
             if n != id && car.finish.is_none() {
-                self.ribbon(car, TINT[n], true);
+                self.ribbon(car, TINT[n]);
             }
         }
         unsafe {
@@ -491,7 +491,7 @@ impl Render {
         }
         for (n, car) in cars.iter().enumerate() {
             if car.finish.is_none() && visible(n, car) {
-                self.ribbon(car, TINT[n], n != id);
+                self.ribbon(car, TINT[n]);
             }
         }
         self.draw(matrix, 4);
@@ -569,7 +569,7 @@ impl Render {
         self.rect(-1., -1., 2., 2., 0);
         self.draw(Mat4::IDENTITY, 5);
     }
-    fn ribbon(&mut self, c: &Car, color: u32, rival: bool) {
+    fn ribbon(&mut self, c: &Car, color: u32) {
         if c.wait > 0. {
             return;
         }
@@ -582,16 +582,10 @@ impl Render {
                     } else {
                         sample.power
                     };
-                    let lifetime = if wing {
-                        44.
-                    } else if rival {
-                        76. + strength * 86.
-                    } else {
-                        32. + strength * 45.
-                    };
-                    if (wing && i > 44) || (!rival && i > 78) {
+                    if wing && i > 44 {
                         break;
                     }
+                    let lifetime = if wing { 44. } else { 76. + strength * 86. };
                     let age = i as f32 / lifetime;
                     let rot = sample.rotation;
                     let origin = if wing {
@@ -608,7 +602,7 @@ impl Render {
                     let width = if wing {
                         0.08 + strength * 0.27
                     } else {
-                        0.14 + strength * if rival { 0.34 } else { 0.32 }
+                        0.14 + strength * 0.34
                     };
                     let half = rot * Vec3::X * width * (1. + age * 0.25);
                     let linear = |tint: u32| {
@@ -618,20 +612,14 @@ impl Render {
                             (tint & 255) as f32,
                         ) / 255.
                     };
-                    // Keep the team colour readable along the rival's entire wake.
-                    let gold = if !sample.boost {
-                        0.
-                    } else if rival {
-                        (1. - i as f32 / 37.).max(0.)
+                    let tint = if wing {
+                        WHITE
+                    } else if sample.boost {
+                        GOLD
                     } else {
-                        1.
+                        color
                     };
-                    let rgb = if wing {
-                        linear(WHITE)
-                    } else {
-                        linear(color).lerp(linear(GOLD), gold)
-                    } * strength
-                        * if rival && !wing { 0.54 } else { 0.83 };
+                    let rgb = linear(tint) * strength * 0.83;
                     if let Some(([a, b], prev, old)) = last {
                         self.quad(a, b, center + half, center - half, 0);
                         self.uv(-1., prev, 2., age - prev);

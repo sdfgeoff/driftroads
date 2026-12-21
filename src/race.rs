@@ -662,7 +662,7 @@ fn matching_the_bend_recharges_faster_than_crossing_it() {
 }
 
 #[test]
-fn shake_is_a_short_impulse_and_rival_trail_spans_a_second() {
+fn shake_is_a_short_impulse_and_engine_trail_spans_a_second() {
     let mut car = Car::new(0.);
     car.v.z = 60.;
     assert_eq!(car.boost_kick(), Vec3::ZERO);

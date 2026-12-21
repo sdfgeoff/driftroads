@@ -36,7 +36,7 @@ The bundled Chakra Petch Bold Italic font is distributed under the SIL Open Font
 
 Each view has a DreamRider-style gauge. The red sweep spans 0–360 km/h. The digits show speed along the road surface, even upside down. During a jump the gauge uses the launch plane so falling cannot inflate the reading. Four yellow blocks show boost charge. While on the road above 126 km/h without boost, charge returns at 0.16 cells per second. Follow the direction of a bend closely to recover 0.63 cells per second. Respawning preserves your remaining charge. The digit font in assets/Segment14.ttf comes from DreamRider's Data/Textures/NormalFont.ttf.
 
-Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired by Swoop, the white wingtip streaks respond to sideways velocity in the car's coordinate system and banking. A turn loads one wing more than the other. Each point remembers the conditions when emitted. Rival exhaust lasts up to 1.35 seconds, with the team colour returning behind the gold boost flare.
+Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired by Swoop, the white wingtip streaks respond to sideways velocity in the car's coordinate system and banking. A turn loads one wing more than the other. Each point remembers the conditions when emitted. Every car uses the same exhaust effects in every view. Trails last up to 1.35 seconds. Overdrive leaves a gold streak that fades in place as fresh exhaust returns to the team colour.
 
 
 ## Vehicle rendering
