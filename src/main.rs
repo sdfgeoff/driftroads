@@ -60,8 +60,12 @@ fn race_click(
 }
 fn main() -> Result<(), String> {
     let tour = std::env::args().any(|a| a == "--tour");
-    let orbital = std::env::args().any(|a| a == "--orbit-reel");
-    let reel = orbital || tour || std::env::args().any(|a| a == "--reel");
+    let demo = std::env::args().find_map(|a| match a.as_str() {
+        "--orbit-reel" => Some("ORBITAL"),
+        "--vertigo-reel" => Some("VERTIGO"),
+        _ => None,
+    });
+    let reel = demo.is_some() || tour || std::env::args().any(|a| a == "--reel");
     let mut frame = 0;
     let mut result_frames = 0;
     let mut recording = if reel && !tour {
@@ -123,6 +127,7 @@ fn main() -> Result<(), String> {
             v.as_str(),
             "--menu"
                 | "--map"
+                | "--vertigo"
                 | "--orbital"
                 | "--loop"
                 | "--inverted"
@@ -178,6 +183,7 @@ fn main() -> Result<(), String> {
         );
         level = match name {
             "--switchback" => 5,
+            "--vertigo" => 8,
             "--orbital" | "--loop" | "--inverted" | "--climb" => 7,
             "--barriers" | "--obstacle" => 6,
             _ => 0,
@@ -219,8 +225,8 @@ fn main() -> Result<(), String> {
     }
     if reel {
         cars = grid(1);
-        if orbital {
-            level = TRACKS.iter().position(|t| t.name == "ORBITAL").unwrap();
+        if let Some(name) = demo {
+            level = TRACKS.iter().position(|t| t.name == name).unwrap();
         }
         menu = tour;
         time = 0.;
@@ -316,7 +322,7 @@ fn main() -> Result<(), String> {
             for _ in 0..4 {
                 let c = &cars[0];
                 let mut k = c.pilot(t, -2.2);
-                if !orbital {
+                if demo.is_none() {
                     k.gas = time < 1.6 || c.distance > 270.;
                     k.brake = (1.76..2.38).contains(&time);
                     if (1.6..1.76).contains(&time) {
@@ -599,7 +605,8 @@ fn main() -> Result<(), String> {
                 if finished {
                     result_frames += 1;
                 }
-                if (!orbital && frame == 600) || (orbital && (result_frames >= 60 || frame >= 1200))
+                if (demo.is_none() && frame == 600)
+                    || (demo.is_some() && (result_frames >= 60 || frame >= 2400))
                 {
                     break;
                 }

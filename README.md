@@ -22,7 +22,7 @@ Cars automatically accelerate to cruising speed. Gold stripes mark the launch ar
 
 Run `cargo test` for simulations. With SDL's offscreen driver available, run `SDL_VIDEODRIVER=offscreen cargo run --release -- --split` to render a preview into `target/preview.ppm`. Other previews include `--menu`, `--solo`, `--gap`, `--cars2`, `--cars3`, `--cars4`, `--three`, `--four`, `--obstacle`, `--switchback` and `--barriers`. The `--waiting` and `--results` previews use staged finish times for layout checks.
 
-The eight courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves, turns, loops, straights, gaps, obstacles and scenery. [Track authoring](assets/TRACKS.md) explains how to connect them. Orbital includes a full vertical loop. The hover system holds the car to the road even at low speed. Jumping releases it and gravity acts toward the launch plane until landing.
+The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves, turns, loops, straights, gaps, obstacles and scenery. [Track authoring](assets/TRACKS.md) explains how to connect them. Air Mail chains jumps across short platforms. Orbital introduces a full vertical loop. Vertigo combines an overpass, six jumps, a loop and a banked climbing spiral. The hover system holds the car to the road even at low speed. Jumping releases it and gravity acts toward the launch plane until landing.
 
 ## Speed and jump timing
 

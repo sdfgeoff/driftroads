@@ -138,7 +138,7 @@ impl Rig {
     pub fn preview(&mut self, name: &str) {
         self.page = match name {
             "--garage" | "--console" | "--interior" | "--front" => Inspect,
-            "--map" | "--orbital" | "--switchback" | "--barriers" => Map,
+            "--map" | "--vertigo" | "--orbital" | "--switchback" | "--barriers" => Map,
             "--cars" | "--cars2" | "--cars3" | "--cars4" => Cars,
             "--controls" => Controls,
             _ => Mode,
@@ -267,7 +267,10 @@ impl Rig {
         let w = 330. * (width / 1180.).clamp(0.70, 1.);
         match self.page {
             Mode => [left, 263. + n as f32 * 64., w, 55.],
-            Map => [left, 148. + n as f32 * 57., w, 50.],
+            Map => {
+                let step = (520. / self.rows() as f32).min(57.);
+                [left, 148. + n as f32 * step, w, step - 7.]
+            }
             Cars => [left, 304. + n as f32 * 65., w, 56.],
             Inspect => {
                 let d = (width / 5.).min(176.);
@@ -523,15 +526,25 @@ impl Render {
                 self.quad(a - d, b - e, b + e, a + d, color);
             }
         }
+        let mut marker = |s, half_width, color| {
+            let center = point(s);
+            let tangent = (point(s + 1.) - point(s - 1.)).normalize_or_zero();
+            let cross = Vec3::Z.cross(tangent) * 13.;
+            let along: Vec3 = tangent * half_width;
+            self.quad(
+                center - along - cross,
+                center + along - cross,
+                center + along + cross,
+                center - along + cross,
+                color,
+            );
+        };
         for &(a, b) in &t.gaps {
-            for z in [a, b] {
-                let p = point(z);
-                self.rect(p.x - 1.6, p.y - 13., 3.2, 26., GOLD);
-            }
+            marker(a, 1.6, GOLD);
+            marker(b, 1.6, GOLD);
         }
-        for &(z, _) in &t.blocks {
-            let p = point(z);
-            self.rect(p.x - 4., p.y - 13., 8., 26., PK);
+        for &(s, _) in &t.blocks {
+            marker(s, 4., PK);
         }
         for (p, label) in [(point(0.), "Start"), (point(t.end()), "Finish")] {
             self.rect(p.x - 5., p.y - 5., 10., 10., WHITE);
@@ -814,7 +827,7 @@ mod tests {
         let (mut level, mut players) = (0, 1);
         let mut send = |e| rig.navigate(&e, (1280, 720), &mut level, &mut players);
         send(click(150, 480));
-        send(click(150, 458));
+        send(click(150, 430));
         for id in 0..4 {
             for _ in 0..=id {
                 send(press(id, 1));

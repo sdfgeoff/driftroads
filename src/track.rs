@@ -22,6 +22,10 @@ enum Asset {
     },
     Turn {
         degrees: f32,
+        #[serde(default)]
+        rise: f32,
+        #[serde(default)]
+        bank: f32,
         radius: f32,
     },
     Loop {
@@ -162,14 +166,29 @@ impl Track {
                         Frame { p, rot }
                     });
                 }
-                Asset::Turn { radius, degrees } => {
+                Asset::Turn {
+                    radius,
+                    degrees,
+                    rise,
+                    bank,
+                } => {
                     assert!(radius > t.width && degrees != 0.);
                     let angle = degrees.to_radians();
-                    t.curve(start, radius * angle.abs(), |u| {
+                    let run = radius * angle.abs();
+                    t.curve(start, run + rise.abs(), |u| {
                         let a = u * angle;
+                        // Ease grade and camber back to zero at both sockets.
+                        let height = rise * u * u * (3. - 2. * u);
+                        let pitch = (rise * 6. * u * (1. - u)).atan2(run);
+                        let roll = bank.to_radians()
+                            * angle.signum()
+                            * (u * std::f32::consts::PI).sin().powi(2);
                         Frame {
-                            p: vec3(1. - a.cos(), 0., a.sin()) * (radius * angle.signum()),
-                            rot: Quat::from_rotation_y(a),
+                            p: vec3(1. - a.cos(), 0., a.sin()) * (radius * angle.signum())
+                                + Vec3::Y * height,
+                            rot: Quat::from_rotation_y(a)
+                                * Quat::from_rotation_x(-pitch)
+                                * Quat::from_rotation_z(-roll),
                         }
                     });
                 }
@@ -327,10 +346,60 @@ mod tests {
         })
     }
     #[test]
+    fn climbing_spiral_banks_inward_and_exits_level() {
+        for sign in [-1., 1.] {
+            let t = course(vec![Asset::Turn {
+                degrees: sign * 360.,
+                radius: 75.,
+                rise: 38.,
+                bank: 32.,
+            }]);
+            let mid = t.at(t.end() * 0.5);
+            assert!((mid.p.y - 19.).abs() < 0.01);
+            assert!(mid.forward().y > 0.1);
+            assert!(mid.up().x * sign < -0.5);
+            let exit = t.at(t.end());
+            assert!(exit.p.abs_diff_eq(Vec3::Y * 38., 0.001));
+            assert!(exit.up().abs_diff_eq(Vec3::Y, 0.001));
+            assert!(exit.forward().abs_diff_eq(Vec3::Z, 0.001));
+        }
+    }
+
+    #[test]
+    fn separated_road_sections_leave_room_for_cars() {
+        // Sample the centre and both sides of each deck, including loop exits.
+        for t in TRACKS.iter() {
+            let sections: Vec<_> = t.road.iter().step_by(4).collect();
+            for (i, a) in sections.iter().enumerate() {
+                for b in sections.iter().skip(i + 14) {
+                    if a.start.p.distance_squared(b.start.p) > (2. * t.width + 10.).powi(2) {
+                        continue;
+                    }
+                    for x in -2..=2 {
+                        for y in -2..=2 {
+                            let p = a.start.point(x as f32 * t.width / 2., 0.);
+                            let q = b.start.point(y as f32 * t.width / 2., 0.);
+                            assert!(
+                                p.distance(q) > 10.,
+                                "{} near {} and {}",
+                                t.name,
+                                a.index,
+                                b.index
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn bezier_and_props_use_incoming_frame() {
         let t = course(vec![
             Asset::Turn {
                 degrees: 90.,
+                rise: 0.,
+                bank: 0.,
                 radius: 50.,
             },
             Asset::Place {
@@ -357,6 +426,8 @@ mod tests {
             Asset::Straight(100.),
             Asset::Turn {
                 degrees: 360.,
+                rise: 0.,
+                bank: 0.,
                 radius: 60.,
             },
             Asset::Straight(100.),

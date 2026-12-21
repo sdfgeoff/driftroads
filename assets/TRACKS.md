@@ -24,7 +24,7 @@ The list starts at the origin facing +Z. Each road piece begins at the previous 
 
 1. `{"Straight": 150}` adds 150 metres along the current heading.
 2. `Bezier` is a cubic starting at local zero. Its first control point must lie on positive Z for a smooth join. The exit points along `end - handle`. The road carries its up direction around the curve. Keep the tangent nonzero and avoid bends tighter than the half-width.
-3. `{"Turn": {"degrees": 90, "radius": 86}}` turns right in the local road plane. Negative angles turn left. Both turn and loop radii must exceed the half-width.
+3. `{"Turn": {"degrees": 90, "radius": 86}}` turns right in the local road plane. Negative angles turn left. Both turn and loop radii must exceed the half-width. Optional `rise` adds a signed elevation change in metres. Optional `bank` gives the peak inward tilt in degrees. Both grade and tilt ease back to zero at each end. For a climbing spiral use `{"Turn": {"degrees": -360, "radius": 75, "rise": 38, "bank": 32}}`.
 4. `Loop` makes a vertical 360° turn. The signed lateral shift must exceed the full road width in magnitude to separate entry and exit.
 5. `{"Gap": 20}` advances 20 metres without a road surface. Allow straight sections on both sides for takeoff, landing and acceleration after a respawn.
 
