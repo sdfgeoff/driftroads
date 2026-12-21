@@ -451,14 +451,8 @@ fn main() -> Result<(), String> {
                     &format!("{} / {}", rank, cars.len()),
                     WHITE,
                 );
-                if !paused && !finished && (c.boost > 0. || c.timed) {
-                    r.text(
-                        width * 0.5 - 82.,
-                        87.,
-                        2.5,
-                        if c.timed { "LATE JUMP" } else { "OVERDRIVE" },
-                        0xffc145,
-                    );
+                if !paused && !finished && c.boost > 0. {
+                    r.text(width * 0.5 - 82., 87., 2.5, "OVERDRIVE", 0xffc145);
                     r.rect(
                         width * 0.5 - 80.,
                         116.,
@@ -542,31 +536,6 @@ fn main() -> Result<(), String> {
                             label,
                             if n == 0 { 0x070914 } else { WHITE },
                         );
-                    }
-                }
-                if c.wait <= 0. && !c.air && c.finish.is_none() && !paused {
-                    if let Some((start, end)) = t.gaps.iter().find(|&&(a, _)| a > c.distance) {
-                        let d = *start - c.distance;
-                        if d < 95. {
-                            let landing = c.p + c.v * (95. * DT);
-                            let projected = t.project(landing, c.distance, 90.);
-                            let (msg, color) = if projected >= *end
-                                && t.at(projected).local(landing).x.abs() < t.width
-                                && d <= 22.
-                            {
-                                if d < 8. {
-                                    ("   NOW".to_string(), 0xffc145)
-                                } else {
-                                    ("  JUMP".to_string(), CY)
-                                }
-                            } else if c.v.dot(c.road.forward()) < (*end - *start) * 1.26 + 2. {
-                                ("SPEED UP".into(), PK)
-                            } else {
-                                (format!("GAP {:02} M", d as u32), 0xffc145)
-                            };
-                            r.rect(width / 2. - 98., 615., 196., 38., 0x08091d);
-                            r.text(width / 2. - 80., 625., 2.4, &msg, color);
-                        }
                     }
                 }
                 if count > 1 {

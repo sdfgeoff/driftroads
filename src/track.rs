@@ -80,7 +80,6 @@ pub struct RoadSpan {
     pub index: i32,
     pub start: Frame,
     pub end: Frame,
-    pub launch: bool,
     pub landing: bool,
     pub finish: bool,
 }
@@ -233,10 +232,6 @@ impl Track {
                 index: from.floor() as i32,
                 start: t.at(from),
                 end: t.at(to),
-                launch: t
-                    .gaps
-                    .iter()
-                    .any(|&(a, _)| (0.0..=16.).contains(&(a - from))),
                 landing: t.gaps.iter().any(|&(_, b)| b == from),
                 finish: from == t.end(),
             });

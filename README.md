@@ -16,7 +16,7 @@ Choose single-player against the CPU or two to four local players. Pick a course
 3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
 4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
 
-Cars automatically accelerate to cruising speed. Gold stripes mark the launch area. A cyan JUMP cue predicts a reachable landing at your present velocity. Aim before takeoff. Steering in flight rotates your car and sets up your landing. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Finish times lock individually and finished cars leave the other drivers’ paths.
+Cars automatically accelerate to cruising speed. Read the road edges to judge the takeoff point. Aim before takeoff. Steering in flight rotates your car and sets up your landing. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Finish times lock individually and finished cars leave the other drivers’ paths.
 
 ## Development
 
@@ -27,7 +27,7 @@ The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves,
 ## Speed and jump timing
 
 1. Tap to make small steering corrections. Hold to reach full steering lock. The straight-line cruise speed is 216 km/h. Tap boost on the road to spend one of four charges for 1.15 seconds of boost. Release and tap again after the burst ends. Braking cancels the burst and raises the rear wing.
-2. Jump during the final eight metres before a gap and land safely to earn 1.15 seconds of overdrive, reaching up to 317 km/h. The gold NOW cue marks this window when the estimated landing is safe.
+2. Jump during the final eight metres before a gap and land safely to earn 1.15 seconds of overdrive, reaching up to 317 km/h. At cruising speed you travel about 48 metres in the air. On a 33-metre gap that leaves roughly a quarter of a second to take off.
 3. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
 
 The bundled Chakra Petch Bold Italic font is distributed under the SIL Open Font License in assets/OFL.txt. For a deterministic 20-second render, run the release binary with `--reel` from the project root. It writes 960x540 bottom-up RGB24 frames at 30 fps to stdout and mono 48 kHz float samples to target/motor.f32.

@@ -807,3 +807,53 @@ fn airborne_steering_does_not_redirect_a_jump_on_an_incline() {
     }
     assert!((cars[0].yaw - cars[1].yaw).abs() > 1.);
 }
+
+#[test]
+fn afterburn_takeoff_windows_at_cruise() {
+    let t = TRACKS.iter().find(|t| t.name == "AFTERBURN").unwrap();
+    for &(start, end) in &t.gaps {
+        // Sweep the input by one physics tick at a time on the centreline.
+        let mut cleared = 0;
+        for ticks in 1..=60 {
+            let mut car = Car::new(0.);
+            car.place(t, start - ticks as f32 * DT * FASTBACK.cruise, 0.);
+            car.v = car.road.forward() * FASTBACK.cruise;
+            for i in 0..100 {
+                car.step(
+                    t,
+                    Input {
+                        jump: i == 0,
+                        ..Default::default()
+                    },
+                );
+                if !car.air || car.wait > 0. {
+                    break;
+                }
+            }
+            if car.distance >= end && !car.air && car.wait == 0. {
+                cleared += 1;
+            }
+        }
+        let window = cleared as f32 * DT;
+        assert!(
+            (0.20..=0.301).contains(&window),
+            "gap at {start}: {window}s"
+        );
+    }
+}
+
+#[test]
+fn barricade_sequences_allow_one_to_two_seconds_per_obstacle() {
+    let t = TRACKS.iter().find(|t| t.name == "BARRICADE").unwrap();
+    let mut obstacles: Vec<_> = t.gaps.iter().chain(&t.blocks).map(|&(s, _)| s).collect();
+    obstacles.sort_by(f32::total_cmp);
+    let mut pairs = 0;
+    for pair in obstacles.windows(2) {
+        let spacing = pair[1] - pair[0];
+        assert!(spacing >= FASTBACK.boost_speed);
+        if spacing <= FASTBACK.cruise * 2. {
+            pairs += 1;
+        }
+    }
+    assert!(pairs >= 5);
+}

@@ -37,3 +37,9 @@ Objects leave the next road connection unchanged. Split a straight into two piec
 3. `{"Place": {"prop": "Beacon", "offset": [-15,-1,0], "roll": 12}}` moves a local prop and rotates it around the forward axis in degrees. Offset and roll default to zero.
 
 Run `cargo test` after editing. The simulations check AI races and four-car finishes. Several regression tests use specific sections of the shipped courses, so review those fixtures if you change their layouts.
+
+## Pacing
+
+1. Pick a speed for each section. The Fastback cruises at 60 m/s and boosts to 88 m/s. Barricade groups hazards 96–110 metres apart, about 1.6–1.8 seconds at cruise or 1.1–1.25 seconds at full boost. Longer turns separate the groups.
+2. On a straight, level jump, subtract gap length divided by forward speed from the roughly 0.8-second flight time to estimate the takeoff window. Afterburn uses 30–34 metre gaps. Its centreline windows at cruise are 0.2–0.3 seconds. Boost widens the window, but carries you farther into the next turn.
+3. Keep enough road visible on approach to pick a line. A takeoff window measures the time a jump can succeed, not the time the player has to notice the obstacle. Test approaches from both sides, especially around crests. The automated timing tests cover straight centreline runs.

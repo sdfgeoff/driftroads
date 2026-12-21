@@ -88,33 +88,18 @@ impl Render {
                 let x = j as f32 * w / 6.;
                 band(x, x + 0.042, 0.01, 0x264165);
             }
-            let warning = span.launch;
             for side in [-1., 1.] {
-                band(
-                    w * side,
-                    (w - 0.65) * side,
-                    0.015,
-                    if warning { 0xa03317 } else { 0x11618b },
-                );
-                band(
-                    w * side,
-                    (w - 0.22) * side,
-                    0.025,
-                    if warning { GOLD } else { CY },
-                );
+                band(w * side, (w - 0.65) * side, 0.015, 0x11618b);
+                band(w * side, (w - 0.22) * side, 0.025, CY);
                 if i % 6 < 3 {
                     band((w - 1.) * side, (w - 1.15) * side, 0.02, WHITE);
                 }
-            }
-            if warning && i % 4 == 0 {
-                band(-w, w, 0.03, GOLD);
             }
             let finish = span.finish;
             if finish {
                 band(-w, w, 0.04, WHITE);
             }
             if span.landing {
-                band(-w, w, 0.04, PK);
                 self.beam(a.point(-w, 0.), a.point(w, 0.), -a.up(), PK);
             }
             for edge in [-w, w] {
