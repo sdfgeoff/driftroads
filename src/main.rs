@@ -2,6 +2,7 @@ mod audio;
 mod pads;
 mod race;
 mod render;
+mod track;
 use glow::HasContext;
 use race::*;
 use render::*;
@@ -59,8 +60,10 @@ fn race_click(
 }
 fn main() -> Result<(), String> {
     let tour = std::env::args().any(|a| a == "--tour");
-    let reel = tour || std::env::args().any(|a| a == "--reel");
+    let orbital = std::env::args().any(|a| a == "--orbit-reel");
+    let reel = orbital || tour || std::env::args().any(|a| a == "--reel");
     let mut frame = 0;
+    let mut result_frames = 0;
     let mut recording = if reel && !tour {
         Some(std::fs::File::create("target/motor.f32").unwrap())
     } else {
@@ -120,6 +123,10 @@ fn main() -> Result<(), String> {
             v.as_str(),
             "--menu"
                 | "--map"
+                | "--orbital"
+                | "--loop"
+                | "--inverted"
+                | "--climb"
                 | "--cars"
                 | "--cars2"
                 | "--cars3"
@@ -165,9 +172,13 @@ fn main() -> Result<(), String> {
                 | "--waiting"
                 | "--results"
                 | "--obstacle"
+                | "--loop"
+                | "--inverted"
+                | "--climb"
         );
         level = match name {
             "--switchback" => 5,
+            "--orbital" | "--loop" | "--inverted" | "--climb" => 7,
             "--barriers" | "--obstacle" => 6,
             _ => 0,
         };
@@ -177,27 +188,28 @@ fn main() -> Result<(), String> {
             cars = grid(players);
             let start = match name {
                 "--gap" => 479.,
+                "--loop" => 50.,
+                "--inverted" => 313.,
+                "--climb" => 215.,
                 "--obstacle" => 105.,
                 _ => 102.,
             };
             let track = &TRACKS[level];
             for car in &mut cars {
-                car.p.z = start;
-                car.p.x += track.x(start);
-                car.v.z = 61.;
+                car.place(track, start, car.p.x);
+                car.v = car.road.forward() * 61.;
             }
             for _ in 0..93 {
                 let keys: Vec<_> = cars.iter().map(|c| c.ai(track)).collect();
                 tick(&mut cars, track, keys);
             }
-            time = cars[0].p.z / 38.;
+            time = cars[0].distance / 38.;
             if matches!(name, "--waiting" | "--results") {
                 finished = name == "--results";
                 for (i, c) in cars.iter_mut().enumerate() {
                     if i == 0 || finished {
                         c.finish = Some(17.2 + i as f32 * 0.65);
-                        c.p.z = track.end();
-                        c.p.x = track.x(track.end());
+                        c.place(track, track.end(), 0.);
                         c.v = glam::Vec3::ZERO;
                         c.trail.clear();
                     }
@@ -207,6 +219,9 @@ fn main() -> Result<(), String> {
     }
     if reel {
         cars = grid(1);
+        if orbital {
+            level = TRACKS.iter().position(|t| t.name == "ORBITAL").unwrap();
+        }
         menu = tour;
         time = 0.;
     }
@@ -300,14 +315,17 @@ fn main() -> Result<(), String> {
             acc = 0.;
             for _ in 0..4 {
                 let c = &cars[0];
-                let mut k = c.ai(t);
-                k.gas = time < 1.6 || c.p.z > 270.;
-                k.brake = (1.76..2.38).contains(&time);
-                if (1.6..1.76).contains(&time) {
-                    k.steer = -0.87;
+                let mut k = c.pilot(t, -2.2);
+                if !orbital {
+                    k.gas = time < 1.6 || c.distance > 270.;
+                    k.brake = (1.76..2.38).contains(&time);
+                    if (1.6..1.76).contains(&time) {
+                        k.steer = -0.87;
+                    }
                 }
                 let k2 = cars[1].ai(t);
                 tick(&mut cars, t, [k, k2]);
+                finished = cars.iter().all(|car| car.finish.is_some());
                 time += DT;
             }
         }
@@ -521,12 +539,13 @@ fn main() -> Result<(), String> {
                     }
                 }
                 if c.wait <= 0. && !c.air && c.finish.is_none() && !paused {
-                    if let Some((start, end)) = t.gaps.iter().find(|&&(a, _)| a as f32 > c.p.z) {
-                        let d = *start as f32 - c.p.z;
+                    if let Some((start, end)) = t.gaps.iter().find(|&&(a, _)| a > c.distance) {
+                        let d = *start - c.distance;
                         if d < 95. {
                             let landing = c.p + c.v * (95. * DT);
-                            let (msg, color) = if landing.z >= *end as f32
-                                && (landing.x - t.x(landing.z)).abs() < t.width
+                            let projected = t.project(landing, c.distance, 90.);
+                            let (msg, color) = if projected >= *end
+                                && t.at(projected).local(landing).x.abs() < t.width
                                 && d <= 22.
                             {
                                 if d < 8. {
@@ -534,7 +553,7 @@ fn main() -> Result<(), String> {
                                 } else {
                                     ("  JUMP".to_string(), CY)
                                 }
-                            } else if c.v.z < (*end - *start) as f32 * 1.26 + 2. {
+                            } else if c.v.dot(c.road.forward()) < (*end - *start) * 1.26 + 2. {
                                 ("SPEED UP".into(), PK)
                             } else {
                                 (format!("GAP {:02} M", d as u32), 0xffc145)
@@ -572,12 +591,16 @@ fn main() -> Result<(), String> {
                 if let Some(audio) = recording.as_mut() {
                     use sdl2::audio::AudioCallback;
                     let mut samples = [0f32; 1600];
-                    synth.update(&cars[0], true);
+                    synth.update(&cars[0], !finished);
                     synth.callback(&mut samples);
                     audio.write_all(bytemuck::cast_slice(&samples)).unwrap();
                 }
                 frame += 1;
-                if frame == 600 {
+                if finished {
+                    result_frames += 1;
+                }
+                if (!orbital && frame == 600) || (orbital && (result_frames >= 60 || frame >= 1200))
+                {
                     break;
                 }
                 continue;

@@ -138,7 +138,7 @@ impl Rig {
     pub fn preview(&mut self, name: &str) {
         self.page = match name {
             "--garage" | "--console" | "--interior" | "--front" => Inspect,
-            "--map" | "--switchback" | "--barriers" => Map,
+            "--map" | "--orbital" | "--switchback" | "--barriers" => Map,
             "--cars" | "--cars2" | "--cars3" | "--cars4" => Cars,
             "--controls" => Controls,
             _ => Mode,
@@ -267,7 +267,7 @@ impl Rig {
         let w = 330. * (width / 1180.).clamp(0.70, 1.);
         match self.page {
             Mode => [left, 263. + n as f32 * 64., w, 55.],
-            Map => [left, 163. + n as f32 * 60., w, 52.],
+            Map => [left, 148. + n as f32 * 57., w, 50.],
             Cars => [left, 304. + n as f32 * 65., w, 56.],
             Inspect => {
                 let d = (width / 5.).min(176.);
@@ -481,13 +481,20 @@ impl Rig {
 
 impl Render {
     fn route(&mut self, t: &Track, x: f32, w: f32) {
-        let (lo, hi) = (0..=t.end() as i32)
-            .map(|i| t.x(i as f32))
-            .fold((0f32, 0f32), |(l, h), v| (l.min(v), h.max(v)));
-        let point = |z: f32| {
+        // Oblique projection keeps vertical sections visible on the course card.
+        let project = |s| {
+            let p = t.at(s).p;
+            vec3(p.z + 0.22 * p.x, -p.x - 1.6 * p.y, 0.)
+        };
+        let (lo, hi) = (0..=t.end().ceil() as i32)
+            .map(|i| project(i as f32))
+            .fold((Vec3::ZERO, Vec3::ZERO), |(a, b), p| (a.min(p), b.max(p)));
+        let extent = hi - lo;
+        let point = |s| {
+            let q = project(s) - (hi + lo) * 0.5;
             vec3(
-                x + z * w / t.end(),
-                350. - (t.x(z) - (hi + lo) / 2.) * (268. / (hi - lo).max(58.)),
+                x + w * 0.5 + q.x * w / extent.x.max(60.),
+                350. + q.y * 258. / extent.y.max(60.),
                 0.,
             )
         };
@@ -498,7 +505,7 @@ impl Render {
         for i in 0..=8 {
             self.rect(x, 186. + 41. * i as f32, w, 1., 0x192345);
         }
-        self.text(x, 137., 3.2, t.name, WHITE);
+        self.text(x, 137., 3.2, &t.name, WHITE);
         for (r, color) in [(12., 0x113b59), (7., CY), (4., 0x0c2138)] {
             for i in 0..t.end() as i32 {
                 let z = i as f32;
@@ -506,18 +513,24 @@ impl Render {
                     continue;
                 }
                 let (a, b) = (point(z), point(z + 1.));
-                let d = Vec3::Y * r;
-                self.quad(a - d, b - d, b + d, a + d, color);
+                let edge = |s: f32| {
+                    Vec3::Z
+                        .cross(point(s + 1.) - point(s - 1.))
+                        .normalize_or_zero()
+                        * r
+                };
+                let (d, e) = (edge(z), edge(z + 1.));
+                self.quad(a - d, b - e, b + e, a + d, color);
             }
         }
-        for &(a, b) in t.gaps {
+        for &(a, b) in &t.gaps {
             for z in [a, b] {
-                let p = point(z as f32);
+                let p = point(z);
                 self.rect(p.x - 1.6, p.y - 13., 3.2, 26., GOLD);
             }
         }
-        for &(z, _) in t.blocks {
-            let p = point(z as f32);
+        for &(z, _) in &t.blocks {
+            let p = point(z);
             self.rect(p.x - 4., p.y - 13., 8., 26., PK);
         }
         for (p, label) in [(point(0.), "Start"), (point(t.end()), "Finish")] {
@@ -531,7 +544,7 @@ impl Render {
             x,
             545.,
             scale,
-            &format!("{} m", t.length().round() as i32),
+            &format!("{} m", t.end().round() as i32),
             WHITE,
         );
         self.text(
@@ -728,7 +741,7 @@ impl Render {
                     "Controls",
                     "Quit",
                 ][i],
-                Map => TRACKS.get(i).map_or("Back", |t| t.name),
+                Map => TRACKS.get(i).map_or("Back", |t| t.name.as_str()),
                 Controls => "Back",
                 Inspect => [
                     "Left door",
@@ -801,7 +814,7 @@ mod tests {
         let (mut level, mut players) = (0, 1);
         let mut send = |e| rig.navigate(&e, (1280, 720), &mut level, &mut players);
         send(click(150, 480));
-        send(click(150, 475));
+        send(click(150, 458));
         for id in 0..4 {
             for _ in 0..=id {
                 send(press(id, 1));

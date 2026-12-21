@@ -1,0 +1,407 @@
+//! Author pieces in their incoming socket's coordinate system. Compile once
+//! into an arc-length table shared by the simulation, minimap and renderer.
+use glam::{vec3, Mat3, Quat, Vec3};
+use serde::Deserialize;
+use std::{f32::consts::TAU, sync::LazyLock};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Course {
+    name: String,
+    width: f32,
+    assets: Vec<Asset>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+enum Asset {
+    Straight(f32),
+    Bezier {
+        control: [f32; 3],
+        handle: [f32; 3],
+        end: [f32; 3],
+    },
+    Turn {
+        degrees: f32,
+        radius: f32,
+    },
+    Loop {
+        radius: f32,
+        shift: f32,
+    },
+    Gap(f32),
+    Barrier(f32),
+    Scenery(Prop),
+    Place {
+        prop: Prop,
+        #[serde(default)]
+        offset: [f32; 3],
+        #[serde(default)]
+        roll: f32,
+    },
+}
+
+#[derive(Copy, Clone, Deserialize)]
+pub enum Prop {
+    Portal,
+    Halo,
+    Skyline,
+    Beacon,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Frame {
+    pub p: Vec3,
+    pub rot: Quat,
+}
+impl Frame {
+    pub fn right(self) -> Vec3 {
+        self.rot * Vec3::X
+    }
+    pub fn up(self) -> Vec3 {
+        self.rot * Vec3::Y
+    }
+    pub fn forward(self) -> Vec3 {
+        self.rot * Vec3::Z
+    }
+    pub fn point(self, x: f32, y: f32) -> Vec3 {
+        self.p + self.right() * x + self.up() * y
+    }
+    pub fn local(self, p: Vec3) -> Vec3 {
+        self.rot.conjugate() * (p - self.p)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct RoadSpan {
+    pub index: i32,
+    pub start: Frame,
+    pub end: Frame,
+    pub launch: bool,
+    pub landing: bool,
+    pub finish: bool,
+}
+
+pub struct Track {
+    pub name: String,
+    pub width: f32,
+    pub gaps: Vec<(f32, f32)>,
+    pub blocks: Vec<(f32, f32)>,
+    pub towers: Vec<Vec3>,
+    pub road: Vec<RoadSpan>,
+    pub props: Vec<(Frame, Prop)>,
+    samples: Vec<(f32, Frame)>,
+}
+pub static TRACKS: LazyLock<Vec<Track>> = LazyLock::new(|| {
+    let list: Vec<Course> =
+        serde_json::from_str(include_str!("../assets/tracks.json")).expect("track asset list");
+    list.into_iter().map(Track::compile).collect()
+});
+
+impl Track {
+    fn compile(course: Course) -> Self {
+        let mut t = Self {
+            name: course.name,
+            width: course.width,
+            gaps: vec![],
+            blocks: vec![],
+            towers: vec![],
+            road: vec![],
+            props: vec![],
+            samples: vec![(0., Frame::default())],
+        };
+        assert!(t.width > 0.);
+        for piece in course.assets {
+            let (s, start) = *t.samples.last().unwrap();
+            match piece {
+                Asset::Barrier(x) => t.blocks.push((s, x)),
+                Asset::Scenery(prop) => t.props.push((start, prop)),
+                Asset::Place { prop, offset, roll } => {
+                    assert!(
+                        !matches!(prop, Prop::Skyline),
+                        "Skyline spans the entire course"
+                    );
+                    t.props.push((
+                        Frame {
+                            p: start.p + start.rot * Vec3::from(offset),
+                            rot: start.rot * Quat::from_rotation_z(roll.to_radians()),
+                        },
+                        prop,
+                    ));
+                }
+                Asset::Straight(len) | Asset::Gap(len) => {
+                    assert!(len > 0.);
+                    if matches!(piece, Asset::Gap(_)) {
+                        t.gaps.push((s, s + len));
+                    }
+                    t.samples.push((
+                        s + len,
+                        Frame {
+                            p: start.p + start.forward() * len,
+                            ..start
+                        },
+                    ));
+                }
+                Asset::Bezier {
+                    control,
+                    handle,
+                    end,
+                } => {
+                    let (a, b, c) = (Vec3::from(control), Vec3::from(handle), Vec3::from(end));
+                    assert!(
+                        a.normalize().abs_diff_eq(Vec3::Z, 0.0001),
+                        "entry tangent must follow socket"
+                    );
+                    let mut rot = Quat::IDENTITY;
+                    t.curve(start, a.length() + a.distance(b) + b.distance(c), |u| {
+                        let v = 1. - u;
+                        let p = a * (3. * v * v * u) + b * (3. * v * u * u) + c * (u * u * u);
+                        let tangent =
+                            (a * (v * v) + (b - a) * (2. * v * u) + (c - b) * (u * u)).normalize();
+                        // Parallel transport avoids a world-up singularity on vertical sections.
+                        rot = (Quat::from_rotation_arc(rot * Vec3::Z, tangent) * rot).normalize();
+                        Frame { p, rot }
+                    });
+                }
+                Asset::Turn { radius, degrees } => {
+                    assert!(radius > t.width && degrees != 0.);
+                    let angle = degrees.to_radians();
+                    t.curve(start, radius * angle.abs(), |u| {
+                        let a = u * angle;
+                        Frame {
+                            p: vec3(1. - a.cos(), 0., a.sin()) * (radius * angle.signum()),
+                            rot: Quat::from_rotation_y(a),
+                        }
+                    });
+                }
+                Asset::Loop { radius, shift } => {
+                    assert!(radius > t.width && shift.abs() > t.width * 2.);
+                    t.curve(start, TAU * radius + shift.abs(), |u| {
+                        let a = u * TAU;
+                        let (sin, cos) = a.sin_cos();
+                        let p = vec3(
+                            shift * u * u * (3. - 2. * u),
+                            radius * (1. - cos),
+                            radius * sin,
+                        );
+                        let up = vec3(0., cos, -sin);
+                        let f =
+                            vec3(shift * 6. * u * (1. - u) / (radius * TAU), sin, cos).normalize();
+                        Frame {
+                            p,
+                            rot: Quat::from_mat3(&Mat3::from_cols(up.cross(f), up, f)).normalize(),
+                        }
+                    });
+                }
+            }
+        }
+        assert!(t.end() > 0.);
+        // Include exact asset boundaries, even for fractional distances.
+        let mut cuts: Vec<_> = (-48..=t.end().ceil() as i32 + 42)
+            .map(|i| i as f32)
+            .collect();
+        cuts.push(t.end());
+        for &(a, b) in &t.gaps {
+            cuts.extend([a, b]);
+        }
+        cuts.sort_by(f32::total_cmp);
+        cuts.dedup();
+        for pair in cuts.windows(2) {
+            let [from, to] = [pair[0], pair[1]];
+            if t.gap(from).is_some() {
+                continue;
+            }
+            t.road.push(RoadSpan {
+                index: from.floor() as i32,
+                start: t.at(from),
+                end: t.at(to),
+                launch: t
+                    .gaps
+                    .iter()
+                    .any(|&(a, _)| (0.0..=16.).contains(&(a - from))),
+                landing: t.gaps.iter().any(|&(_, b)| b == from),
+                finish: from == t.end(),
+            });
+        }
+        if t.props.iter().any(|(_, p)| matches!(p, Prop::Skyline)) {
+            // Scatter in world space and keep the footprint clear of every
+            // section, including those that double back or pass overhead.
+            let path: Vec<_> = (0..=t.end().ceil() as i32)
+                .step_by(8)
+                .map(|s| t.at(s as f32).p * vec3(1., 0., 1.))
+                .collect();
+            let lo = path.iter().copied().fold(Vec3::ZERO, Vec3::min);
+            let hi = path.iter().copied().fold(Vec3::ZERO, Vec3::max);
+            for i in (lo.x / 23.) as i32 - 10..=(hi.x / 23.) as i32 + 10 {
+                for j in (lo.z / 23.) as i32 - 10..=(hi.z / 23.) as i32 + 10 {
+                    let seed =
+                        (i as u32).wrapping_mul(1627667) ^ (j as u32).wrapping_mul(2654435761);
+                    let pos = vec3(
+                        (i * 23) as f32 + (seed % 7) as f32,
+                        0.,
+                        (j * 23) as f32 + ((seed >> 9) % 7) as f32,
+                    );
+                    let dist = path
+                        .iter()
+                        .map(|p| pos.distance_squared(*p))
+                        .fold(f32::INFINITY, f32::min);
+                    if dist < 230. * 230. {
+                        let h = if dist < (t.width + 36.).powi(2) {
+                            -80. + (seed % 21) as f32
+                        } else {
+                            ((seed >> 15) % 75) as f32 - 31.
+                        };
+                        t.towers.push(pos + vec3(-5.5, h, -5.5));
+                    }
+                }
+            }
+        }
+        t
+    }
+    fn curve(&mut self, start: Frame, bound: f32, mut evaluate: impl FnMut(f32) -> Frame) {
+        let steps = (bound * 2.).ceil() as usize;
+        for i in 1..=steps {
+            let local = evaluate(i as f32 / steps as f32);
+            let f = Frame {
+                p: start.p + start.rot * local.p,
+                rot: (start.rot * local.rot).normalize(),
+            };
+            let (s, last) = *self.samples.last().unwrap();
+            let next = s + last.p.distance(f.p);
+            assert!(
+                next > s && f.rot.is_finite(),
+                "degenerate piece on {}",
+                self.name
+            );
+            self.samples.push((next, f));
+        }
+    }
+    pub fn end(&self) -> f32 {
+        self.samples.last().unwrap().0
+    }
+    pub fn at(&self, s: f32) -> Frame {
+        let i = self.samples.partition_point(|&(d, _)| d < s);
+        if i == 0 || i == self.samples.len() {
+            let (d, f) = self.samples[i.saturating_sub(1)];
+            return Frame {
+                p: f.p + f.forward() * (s - d),
+                ..f
+            };
+        }
+        let (a, l) = self.samples[i - 1];
+        let (b, r) = self.samples[i];
+        let u = (s - a) / (b - a);
+        Frame {
+            p: l.p.lerp(r.p, u),
+            rot: l.rot.slerp(r.rot, u),
+        }
+    }
+    // Local projection keeps branch identity where a course overlaps itself.
+    pub fn project(&self, p: Vec3, near: f32, window: f32) -> f32 {
+        let mut s = near;
+        for _ in 0..5 {
+            let frame = self.at(s);
+            let along = (p - frame.p).dot(frame.forward());
+            if along.abs() < 0.0001 {
+                break;
+            }
+            s = (s + along).clamp(near - window, near + window);
+        }
+        s
+    }
+    pub fn gap(&self, s: f32) -> Option<f32> {
+        self.gaps
+            .iter()
+            .find(|&&(a, b)| s >= a && s < b)
+            .map(|&(_, b)| b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn course(assets: Vec<Asset>) -> Track {
+        Track::compile(Course {
+            name: "test".into(),
+            width: 8.,
+            assets,
+        })
+    }
+    #[test]
+    fn bezier_and_props_use_incoming_frame() {
+        let t = course(vec![
+            Asset::Turn {
+                degrees: 90.,
+                radius: 50.,
+            },
+            Asset::Place {
+                prop: Prop::Beacon,
+                offset: [2., 4., 7.],
+                roll: 90.,
+            },
+            Asset::Bezier {
+                control: [0., 0., 30.],
+                handle: [12., 16., 60.],
+                end: [12., 16., 90.],
+            },
+        ]);
+        let socket = t.at(50. * std::f32::consts::FRAC_PI_2);
+        assert!(socket.forward().abs_diff_eq(Vec3::X, 0.001));
+        assert!(t.props[0].0.p.abs_diff_eq(vec3(57., 4., 48.), 0.001));
+        assert!(t.props[0].0.up().abs_diff_eq(Vec3::Z, 0.001));
+        assert!(t.at(t.end()).p.abs_diff_eq(vec3(140., 16., 38.), 0.001));
+        assert!(t.end() > 50. * std::f32::consts::FRAC_PI_2 + 90.);
+    }
+    #[test]
+    fn local_projection_stays_on_branch_at_repeated_position() {
+        let t = course(vec![
+            Asset::Straight(100.),
+            Asset::Turn {
+                degrees: 360.,
+                radius: 60.,
+            },
+            Asset::Straight(100.),
+        ]);
+        let entry = 100.;
+        let exit = t.end() - 100.;
+        let p = t.at(entry).p;
+        assert!(p.distance(t.at(exit).p) < 0.001);
+        for s in [entry, exit] {
+            assert!((t.project(p, s - 0.5, 3.) - s).abs() < 0.001);
+        }
+    }
+    #[test]
+    fn fractional_gap_has_exact_mesh_edges() {
+        let t = course(vec![
+            Asset::Straight(52.25),
+            Asset::Gap(18.3),
+            Asset::Straight(100.),
+        ]);
+        let (a, b) = t.gaps[0];
+        assert!(t
+            .road
+            .iter()
+            .all(|span| span.end.p.z <= a || span.start.p.z >= b));
+        assert_eq!(
+            t.road.iter().find(|span| span.landing).unwrap().start.p.z,
+            b
+        );
+        assert_eq!(
+            t.road.iter().find(|span| span.finish).unwrap().start.p.z,
+            t.end()
+        );
+    }
+    #[test]
+    fn frames_are_orthonormal_and_continuous() {
+        for t in TRACKS.iter() {
+            let mut prev = t.at(0.);
+            for step in 1..=(t.end() * 2.) as usize {
+                let next = t.at(step as f32 * 0.5);
+                assert!(next.rot.is_normalized() && next.p.is_finite());
+                assert!(next.up().dot(prev.up()) > 0.999);
+                assert!(next.forward().dot(prev.forward()) > 0.999);
+                assert!((next.p.distance(prev.p) - 0.5).abs() < 0.002);
+                prev = next;
+            }
+        }
+    }
+}

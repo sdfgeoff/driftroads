@@ -359,10 +359,7 @@ impl Render {
     }
 }
 pub(super) fn car_matrix(c: &Car) -> Mat4 {
-    Mat4::from_rotation_translation(
-        Quat::from_rotation_y(c.yaw) * Quat::from_rotation_z(c.bank),
-        c.p + Vec3::Y * 0.83,
-    )
+    Mat4::from_rotation_translation(c.rotation(), c.p + c.road.up() * 0.83)
 }
 
 #[test]

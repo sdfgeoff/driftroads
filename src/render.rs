@@ -1,3 +1,4 @@
+mod course;
 mod garage;
 pub use garage::{viewport, Action, Page};
 pub const TINT: [u32; 4] = [CY, PK, GOLD, 0x91ff67];
@@ -342,10 +343,6 @@ impl Render {
         let [x, y, w, h] = viewport;
         unsafe {
             self.gl.viewport(x, y, w, h);
-            self.gl.uniform_1_f32(
-                self.gl.get_uniform_location(self.program, "tilt").as_ref(),
-                (-cars[id].p.y * 0.085).max(0.),
-            );
             self.gl.uniform_4_f32(
                 self.gl
                     .get_uniform_location(self.program, "screen")
@@ -356,34 +353,31 @@ impl Render {
                 h as f32,
             );
         }
-        self.rect(-1., -1., 2., 2., 0);
-        self.draw(Mat4::IDENTITY, 0);
         let c = &cars[id];
-        let z = c.p.z;
         let rush = (c.speed() / 306.).clamp(0., 1.);
-        let drop = (-c.p.y).clamp(0., 22.);
-        let heading = if c.wait > 0. {
-            t.heading(c.progress())
-        } else {
-            c.camera_yaw
-        };
-        let forward = vec3(heading.sin(), 0., heading.cos());
-        let mut eye = vec3(
-            c.p.x + c.impact * (z * 4.).sin(),
-            4.7 - rush * 1.38 + c.p.y.max(0.) * 0.55 + drop * 0.15,
-            z,
-        ) - forward * (9.5 + rush);
-        let mut target = vec3(c.p.x, 1.35 + c.p.y.max(0.) * 0.35 - drop * 1.55, z) + forward * 13.;
-        let kick = c.boost_kick();
+        let drop = (-c.height()).clamp(0., 22.);
+        let local_up = c.road.up();
+        let view_rotation =
+            c.road.rot * Quat::from_rotation_y(if c.wait > 0. { 0. } else { c.camera_yaw });
+        let forward = view_rotation * Vec3::Z;
+        let right = view_rotation * Vec3::X;
+        let ground = c.p - local_up * c.height();
+        let mut eye = ground
+            + right * c.impact * (c.distance * 4.).sin()
+            + local_up * (4.7 - rush * 1.38 + c.height().max(0.) * 0.55 + drop * 0.15)
+            - forward * (9.5 + rush);
+        let mut target =
+            ground + local_up * (1.35 + c.height().max(0.) * 0.35 - drop * 1.55) + forward * 13.;
+        let kick = view_rotation * c.boost_kick();
         eye += kick;
         target -= kick * 1.25;
         let cabin = self.rig.cockpit && self.rig.model[id] == 0 && c.wait <= 0.;
-        let mut up = Vec3::Y + vec3(forward.z, 0., -forward.x) * c.bank * 0.075;
+        let mut up = local_up + right * c.bank * 0.075;
         let mut fov = 0.95 + rush * 0.30;
         if menu || cabin {
             (eye, target, up, fov) = self.rig.camera(c, w as f32 / h as f32);
             if cabin && !menu {
-                let kick = c.boost_kick() * 0.12;
+                let kick = view_rotation * c.boost_kick() * 0.12;
                 eye += kick;
                 target += kick * 0.6;
             }
@@ -394,9 +388,17 @@ impl Render {
                 g.get_uniform_location(self.program, "eye").as_ref(),
                 &eye.to_array(),
             );
+            for (i, car) in cars.iter().enumerate() {
+                g.uniform_matrix_3_f32_slice(
+                    g.get_uniform_location(self.program, &format!("localCar[{i}]"))
+                        .as_ref(),
+                    false,
+                    &glam::Mat3::from_quat(car.facing().conjugate()).to_cols_array(),
+                );
+            }
             let poses: [[f32; 4]; 4] = std::array::from_fn(|n| match cars.get(n) {
                 Some(car) if (!menu && car.finish.is_none()) || n == id => {
-                    car.p.extend(car.yaw).to_array()
+                    car.p.extend(0.).to_array()
                 }
                 _ => [0., -999., 0., 0.],
             });
@@ -418,7 +420,7 @@ impl Render {
             );
         }
         let follow = (drop / 5.).min(1.);
-        target = target.lerp(c.p + Vec3::Y * 0.8, follow);
+        target = target.lerp(c.p + local_up * 0.8, follow);
         let matrix = Mat4::perspective_rh_gl(
             fov,
             w as f32 / h as f32,
@@ -439,182 +441,18 @@ impl Render {
             self.studio(matrix, eye, c, id, viewport);
             return;
         }
-        if c.wait > 0. {
-            for row in -12..13 {
-                for col in -12..13 {
-                    let h = ((row * 413_i32 + col * 251).unsigned_abs() % 31) as f32;
-                    let p = vec3(
-                        (c.p.x / 10.).floor() * 10. + col as f32 * 10.,
-                        -90. + h,
-                        (z / 10.).floor() * 10. + row as f32 * 10.,
-                    );
-                    let a = Vec3::X * 8.;
-                    let b = Vec3::Z * 8.;
-                    self.quad(p, p + a, p + a + b, p + b, 0x191638);
-                    let down = Vec3::NEG_Y * 40.;
-                    for (from, to) in [
-                        (p, p + a),
-                        (p + a, p + a + b),
-                        (p + b, p + a + b),
-                        (p, p + b),
-                    ] {
-                        self.quad(from, to, to + down, from + down, 0x0a0922);
-                    }
-                    self.quad(
-                        p,
-                        p + a,
-                        p + a + Vec3::Z * 0.4,
-                        p + Vec3::Z * 0.4,
-                        if h > 14. { CY } else { PK },
-                    );
-                }
-            }
+        unsafe {
+            self.gl.uniform_matrix_4_f32_slice(
+                self.gl
+                    .get_uniform_location(self.program, "inverseCamera")
+                    .as_ref(),
+                false,
+                &matrix.inverse().to_cols_array(),
+            );
         }
-        for i in ((z as i32 - 105) / 10)..((z as i32 + 275) / 10) {
-            for side in [-1., 1.] {
-                for j in 0..3 {
-                    let seed = (i * 431 + j * 79 + side as i32 * 133)
-                        .unsigned_abs()
-                        .wrapping_mul(2654435761);
-                    let x = side * (65. + j as f32 * 46. + (seed % 26) as f32);
-                    let depth = i as f32 * 10.;
-                    let h = ((seed >> 9) % 67) as f32 - 29.;
-                    let a = vec3(x, -80., depth);
-                    let b = a + Vec3::X * 8.;
-                    let d = vec3(x, h, depth);
-                    let e = d + Vec3::X * 8.;
-                    self.quad(a, b, e, d, 0x090b23);
-                    self.quad(b, e, e + Vec3::Z * 8., b + Vec3::Z * 8., 0x140f31);
-                    let light = if seed.is_multiple_of(3) {
-                        0xde296e
-                    } else {
-                        0x128daa
-                    };
-                    self.quad(d, e, e + Vec3::Y * 0.22, d + Vec3::Y * 0.22, light);
-                    for k in 0..20 {
-                        if seed & (1 << k) != 0 {
-                            let p = d + vec3(0.5, -2. - k as f32 * 2., -0.03);
-                            self.quad(
-                                p,
-                                p + Vec3::X * 5.,
-                                p + vec3(5., 0.3, 0.),
-                                p + Vec3::Y * 0.3,
-                                light,
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        for i in (z as i32 - 65)..(z as i32 + 265).min(t.end() as i32 + 40) {
-            let f = i as f32;
-            if t.gap(f).is_some() {
-                continue;
-            }
-            let a = vec3(t.x(f), 0., f);
-            let b = vec3(t.x(f + 1.), 0., f + 1.);
-            let w = t.width;
-            let mut strip = |l: f32, r: f32, y: f32, col| {
-                let u = vec3(l, y, 0.);
-                let v = vec3(r, y, 0.);
-                self.quad(a + u, a + v, b + v, b + u, col)
-            };
-            strip(-w, w, 0., 0x10132c);
-            if i % 4 == 0 {
-                strip(-w, w, 0.002, 0x161c39);
-            }
-            for j in -5..=5 {
-                let x = j as f32 * w / 6.;
-                strip(x, x + 0.042, 0.01, 0x264165);
-            }
-            let warning = t
-                .gaps
-                .iter()
-                .any(|&(start, _)| (1..=16).contains(&(start - i)));
-            for s in [-1., 1.] {
-                strip(
-                    w * s,
-                    (w - 0.65) * s,
-                    0.015,
-                    if warning { 0xa03317 } else { 0x11618b },
-                );
-                strip(
-                    w * s,
-                    (w - 0.22) * s,
-                    0.025,
-                    if warning { GOLD } else { CY },
-                );
-                if i % 6 < 3 {
-                    strip((w - 1.) * s, (w - 1.15) * s, 0.02, WHITE);
-                }
-            }
-            if warning && i % 4 == 0 {
-                strip(-w, w, 0.03, GOLD);
-            }
-            if f == t.end() {
-                strip(-w, w, 0.04, WHITE);
-            }
-            if t.gap(f - 1.).is_some() {
-                strip(-w, w, 0.04, PK);
-                self.quad(
-                    a - Vec3::X * w,
-                    a + Vec3::X * w,
-                    a + vec3(w, -1., 0.),
-                    a + vec3(-w, -1., 0.),
-                    0xbe125e,
-                );
-            }
-            for side in [-1., 1.] {
-                let edge = Vec3::X * w * side;
-                self.quad(
-                    a + edge,
-                    b + edge,
-                    b + edge - Vec3::Y * 1.3,
-                    a + edge - Vec3::Y * 1.3,
-                    0x211341,
-                );
-                self.quad(
-                    a + edge - Vec3::Y,
-                    b + edge - Vec3::Y,
-                    b + edge - Vec3::Y * 1.1,
-                    a + edge - Vec3::Y * 1.1,
-                    PK,
-                );
-            }
-            if i % 12 == 0 || f == t.end() {
-                for s in [-1., 1.] {
-                    let p = a + Vec3::X * w * s;
-                    let v = Vec3::Y * if f == t.end() { 7. } else { 2. };
-                    self.quad(p, p + Vec3::X * 0.17, p + v + Vec3::X * 0.17, p + v, PK);
-                    if f == t.end() {
-                        self.quad(p + v, a + v, a + v + Vec3::Y, p + v + Vec3::Y, WHITE);
-                    }
-                }
-            }
-        }
-        for &(at, offset) in t.blocks {
-            let z = at as f32;
-            let p = vec3(t.x(z) + offset - 4., 0., z - 0.8);
-            let w = Vec3::X * 8.;
-            let h = Vec3::Y * 1.65;
-            let d = Vec3::Z * 1.6;
-            for (a, b) in [
-                (p, p + w),
-                (p + w, p + w + d),
-                (p + w + d, p + d),
-                (p + d, p),
-            ] {
-                self.quad(a, b, b + h, a + h, 0x481535);
-                self.quad(a + h * 0.91, b + h * 0.91, b + h, a + h, PK);
-            }
-            self.quad(p + h, p + h + w, p + h + w + d, p + h + d, 0x981a3f);
-            for i in 0..7 {
-                let a = p + Vec3::X * (i as f32 + 0.1) - Vec3::Z * 0.02;
-                let b = a + Vec3::X * 0.48;
-                let v = vec3(0.8, 1.46, 0.);
-                self.quad(a, b, b + v, a + v, GOLD);
-            }
-        }
+        self.rect(-1., -1., 2., 2., 0);
+        self.draw(Mat4::IDENTITY, 0);
+        self.course(t, eye);
         let world_len = self.data.len();
         let solid = (world_len / 8) as i32;
         for (n, car) in cars.iter().enumerate() {
@@ -623,13 +461,13 @@ impl Render {
             }
         }
         unsafe {
-            self.capture(c.p + Vec3::Y * 0.83, viewport, solid, cars, id);
+            self.capture(c.p + local_up * 0.83, viewport, solid, cars, id);
         }
         // Avoid filling the chase camera with a trailing driver's bonnet.
         let visible = |n: usize, car: &Car| {
             let delta = car.p - c.p;
             let behind = -delta.dot(forward);
-            let lateral = delta.cross(forward).y.abs();
+            let lateral = delta.dot(right).abs();
             n == id || (car.finish.is_none() && (cabin || !(behind > 2.5 && lateral < 2.4)))
         };
         self.data.truncate(world_len);
@@ -755,8 +593,7 @@ impl Render {
                         break;
                     }
                     let age = i as f32 / lifetime;
-                    let rot =
-                        Quat::from_rotation_y(sample.yaw) * Quat::from_rotation_z(sample.bank);
+                    let rot = sample.rotation;
                     let origin = if wing {
                         vehicle::TIP * vec3(side, 1., 1.) + Vec3::Y * sample.flap * 0.094
                     } else {
@@ -767,7 +604,7 @@ impl Render {
                     } else {
                         0.
                     };
-                    let center = sample.p + Vec3::Y * 0.83 + rot * (origin + Vec3::X * flare);
+                    let center = sample.p + rot * (origin + Vec3::X * flare + Vec3::Y * 0.83);
                     let width = if wing {
                         0.08 + strength * 0.27
                     } else {

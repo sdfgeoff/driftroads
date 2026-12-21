@@ -36,7 +36,7 @@ uniform samplerCube probe;
 uniform vec3 eye;
 uniform vec4 racers[4];
 uniform float rush;
-uniform float tilt;
+uniform mat3 localCar[4];
 
 // Analytic night skyline in linear colour. Broaden the light strips for
 // rough finishes rather than sampling a fixed sky colour.
@@ -71,8 +71,6 @@ vec3 direct(vec3 n,vec3 v,vec3 l,vec3 base,vec3 f0,float rough,float metal){
 }
 void main(){
  vec2 p=(gl_FragCoord.xy-screen.xy)/screen.zw;
- vec2 q=(p-vec2(.57,.59+tilt))*vec2(screen.z/screen.w,1);
- float r=length(q);
  vec3 haze=vec3(.24,.055,.38);
  vec3 c=rgb;
  float alpha=1.;
@@ -97,22 +95,25 @@ void main(){
     c+=textureLod(tex,p,3.3).rgb*.32;
  }
  if(mode==0){
- c=mix(vec3(.012,.008,.065),haze,exp(-abs(p.y-.39)*6.));
- c+=vec3(.96,.19,.26)*exp(-r*8.);
- if(r<.137 && (q.y>0. || fract(q.y*70.)>.29)) c=mix(vec3(1,.09,.34),vec3(1,.94,.55),smoothstep(-.135,.135,q.y));
- if(p.y<.38+tilt)c*=.24;
- if(p.y>.5 && r>.14 && fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.54)>.998)c+=.45;
+    vec4 ray=inverseCamera*vec4(p*2.-1.,.8,1.);
+    vec3 dir=normalize(ray.xyz/ray.w-eye);
+    float r=distance(dir,normalize(vec3(.08,-.018,1.)));
+    c=mix(vec3(.012,.008,.065),haze,exp(-abs(dir.y)*4.4));
+    c+=vec3(.96,.19,.26)*exp(-r*8.);
+    if(r<.137 && (dir.y>-.018 || fract(dir.y*70.)>.29)) c=mix(vec3(1,.09,.34),vec3(1,.94,.55),smoothstep(-.153,.117,dir.y));
+    if(dir.y<-.15)c*=.24;
+    if(dir.y>.08 && r>.14 && fract(sin(dot(floor(dir*480.),vec3(12.9898,78.233,45.32)))*43758.54)>.998)c+=.45;
  }
  if(mode==1){
- if(abs(world.y)<.035 && rgb.r<.2){
+ if(uv.x>0.5 && rgb.r<.2){
  float grain=fract(sin(dot(floor(world.xz*vec2(7,60)),vec2(74.1,43.7)))*417.4);
  float gloss=exp(-abs(p.x-.57)*12.)*(.4+.6*grain);
  c+=vec3(.33,.063,.086)*gloss+vec3(.01,.02,.048)*grain;
  for(int i=0;i<4;i++){
- vec3 d=world-racers[i].xyz;
- vec2 f=vec2(sin(racers[i].w),cos(racers[i].w));
- float forward=dot(f,d.xz);
- float beam=abs(dot(vec2(f.y,-f.x),d.xz));
+ if(racers[i].y < -900.)continue;
+ vec3 d=localCar[i]*(world-racers[i].xyz);
+ float forward=d.z;
+ float beam=abs(d.x);
  float spread=0.47+0.15*max(forward,0.);
  float falloff=exp(-max(forward,0.)*.062-abs(d.y)*.33);
  c+=vec3(.57,.66,.73)*smoothstep(.5,1.,lamps)

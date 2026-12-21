@@ -22,7 +22,7 @@ Cars automatically accelerate to cruising speed. Gold stripes mark the launch ar
 
 Run `cargo test` for simulations. With SDL's offscreen driver available, run `SDL_VIDEODRIVER=offscreen cargo run --release -- --split` to render a preview into `target/preview.ppm`. Other previews include `--menu`, `--solo`, `--gap`, `--cars2`, `--cars3`, `--cars4`, `--three`, `--four`, `--obstacle`, `--switchback` and `--barriers`. The `--waiting` and `--results` previews use staged finish times for layout checks.
 
-Course data lives in TRACKS in src/race.rs. Nodes are spaced 128 metres apart. Standard courses use offsets in units of 10 metres. On Switchback the sign of the change between nodes selects a straight or a 45-degree diagonal. Smoothed transitions between opposite diagonals produce 90-degree bends. The route preview exaggerates lateral offsets for visibility. Barricade adds striped obstacles that can be passed on either side or jumped. Course progress uses the longitudinal axis, so full loops require a different course representation. Width is the road half-width in metres. Each gap is a pair of longitudinal distances in metres, including the start and excluding the end. Keep launch and landing zones straight with enough space for acceleration after a reset.
+The eight courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves, turns, loops, straights, gaps, obstacles and scenery. [Track authoring](assets/TRACKS.md) explains how to connect them. Orbital includes a full vertical loop. The hover system holds the car to the road even at low speed. Jumping releases it and gravity acts toward the launch plane until landing.
 
 ## Speed and jump timing
 
@@ -34,7 +34,7 @@ The bundled Chakra Petch Bold Italic font is distributed under the SIL Open Font
 
 ## Instruments and trails
 
-Each view has a DreamRider-style gauge. The red sweep spans 0–360 km/h. The digits show horizontal speed, so a vertical drop cannot raise the reading. Four yellow blocks show boost charge. While on the road above 126 km/h without boost, charge returns at 0.16 cells per second. Follow the direction of a bend closely to recover 0.63 cells per second. Respawning preserves your remaining charge. The digit font in assets/Segment14.ttf comes from DreamRider's Data/Textures/NormalFont.ttf.
+Each view has a DreamRider-style gauge. The red sweep spans 0–360 km/h. The digits show speed along the road surface, even upside down. During a jump the gauge uses the launch plane so falling cannot inflate the reading. Four yellow blocks show boost charge. While on the road above 126 km/h without boost, charge returns at 0.16 cells per second. Follow the direction of a bend closely to recover 0.63 cells per second. Respawning preserves your remaining charge. The digit font in assets/Segment14.ttf comes from DreamRider's Data/Textures/NormalFont.ttf.
 
 Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired by Swoop, the white wingtip streaks respond to sideways velocity in the car's coordinate system and banking. A turn loads one wing more than the other. Each point remembers the conditions when emitted. Rival exhaust lasts up to 1.35 seconds, with the team colour returning behind the gold boost flare.
 

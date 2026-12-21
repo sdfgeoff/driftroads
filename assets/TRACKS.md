@@ -1,0 +1,39 @@
+# Building a course
+
+Each entry in [tracks.json](tracks.json) describes one point-to-point course. Edit an entry and run `cargo run --release` to rebuild the embedded data. This example climbs 18 metres, passes through a portal and exits a full loop 42 metres to the right.
+
+```json
+{
+  "name": "ASCENT",
+  "width": 12,
+  "assets": [
+    {"Scenery": "Skyline"},
+    {"Straight": 150},
+    {"Bezier": {"control": [0,0,60], "handle": [0,18,120], "end": [0,18,180]}},
+    {"Scenery": "Portal"},
+    {"Straight": 50},
+    {"Loop": {"radius": 49, "shift": 42}},
+    {"Straight": 180}
+  ]
+}
+```
+
+## Connecting pieces
+
+The list starts at the origin facing +Z. Each road piece begins at the previous exit and inherits its orientation. Coordinates are local metres in the order right, up, forward. Width is the distance from the centre to either edge. The game measures progress along the centreline, including gaps, so two sections can share a world position and have different race distances.
+
+1. `{"Straight": 150}` adds 150 metres along the current heading.
+2. `Bezier` is a cubic starting at local zero. Its first control point must lie on positive Z for a smooth join. The exit points along `end - handle`. The road carries its up direction around the curve. Keep the tangent nonzero and avoid bends tighter than the half-width.
+3. `{"Turn": {"degrees": 90, "radius": 86}}` turns right in the local road plane. Negative angles turn left. Both turn and loop radii must exceed the half-width.
+4. `Loop` makes a vertical 360° turn. The signed lateral shift must exceed the full road width in magnitude to separate entry and exit.
+5. `{"Gap": 20}` advances 20 metres without a road surface. Allow straight sections on both sides for takeoff, landing and acceleration after a respawn.
+
+## Placing objects
+
+Objects leave the next road connection unchanged. Split a straight into two pieces to place an object partway along it.
+
+1. `{"Barrier": -4}` places a collidable obstacle four metres left of centre.
+2. `{"Scenery": "Skyline"}` generates the city for the entire course. Use it once. Portal, Halo and Beacon attach to the current connection.
+3. `{"Place": {"prop": "Beacon", "offset": [-15,-1,0], "roll": 12}}` moves a local prop and rotates it around the forward axis in degrees. Offset and roll default to zero.
+
+Run `cargo test` after editing. The simulations check AI races and four-car finishes. Several regression tests use specific sections of the shipped courses, so review those fixtures if you change their layouts.

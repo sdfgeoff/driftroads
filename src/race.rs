@@ -1,124 +1,8 @@
 use glam::{vec3, Vec3};
 use std::collections::VecDeque;
 pub const DT: f32 = 1. / 120.;
-pub struct Track {
-    pub angular: bool,
-    pub name: &'static str,
-    pub width: f32,
-    pub nodes: &'static [i8],
-    pub blocks: &'static [(i32, f32)],
-    pub gaps: &'static [(i32, i32)],
-}
-pub const TRACKS: [Track; 7] = [
-    Track {
-        angular: false,
-        name: "FIRST LIGHT",
-        width: 12.,
-        nodes: &[0, 0, 2, 0, -2, -2, 0, 2, 2, 0],
-        blocks: &[],
-        gaps: &[(540, 556), (940, 958)],
-    },
-    Track {
-        angular: false,
-        name: "VOLT SWITCH",
-        width: 10.,
-        nodes: &[0, 0, -3, 1, 1, 4, 0, -3, -3, 0, 3, 0],
-        blocks: &[],
-        gaps: &[(410, 431), (950, 972)],
-    },
-    Track {
-        angular: false,
-        name: "AIR MAIL",
-        width: 9.,
-        nodes: &[0, 0, 0, 3, 3, 0, 0, -3, -3, 1, 1, 0],
-        blocks: &[],
-        gaps: &[(180, 202), (430, 455), (700, 726), (950, 977), (1200, 1228)],
-    },
-    Track {
-        angular: false,
-        name: "KNIFE EDGE",
-        width: 7.,
-        nodes: &[0, 0, 4, 0, -4, 0, 0, 4, 0, -4, 0, 0, 3, 0],
-        blocks: &[],
-        gaps: &[(690, 712), (1350, 1374)],
-    },
-    Track {
-        angular: false,
-        name: "AFTERBURN",
-        width: 8.,
-        nodes: &[0, 0, 4, 4, -1, -1, -5, 0, 0, 5, 1, 1, -4, -4, 0, 4, 0],
-        blocks: &[],
-        gaps: &[
-            (300, 327),
-            (560, 588),
-            (950, 979),
-            (1340, 1370),
-            (1600, 1630),
-        ],
-    },
-    Track {
-        angular: true,
-        name: "SWITCHBACK",
-        width: 14.,
-        nodes: &[0, 0, 13, 0, 0, -13, 0, 0, 13, 0, 0],
-        gaps: &[],
-        blocks: &[],
-    },
-    Track {
-        angular: false,
-        name: "BARRICADE",
-        width: 12.,
-        nodes: &[0, 0, 1, 1, -1, -1, 0, 1, 1, 0, 0],
-        gaps: &[(560, 580)],
-        blocks: &[(185, -4.), (355, 4.), (765, 0.), (945, -4.), (1120, 4.)],
-    },
-];
-impl Track {
-    pub fn end(&self) -> f32 {
-        (self.nodes.len() - 1) as f32 * 128.
-    }
-    pub fn x(&self, z: f32) -> f32 {
-        // Round the junctions of straight 45-degree approaches and exits.
-        if self.angular {
-            let mut x = 0.;
-            let mut slope = 0.;
-            for (i, pair) in self.nodes.windows(2).enumerate() {
-                let next = (pair[1] - pair[0]).signum() as f32;
-                let d = z - i as f32 * 128.;
-                let u = (d + 36.).clamp(0., 72.);
-                x += (next - slope) * (u * u / 144. + (d - 36.).max(0.));
-                slope = next;
-            }
-            return x;
-        }
-        let u = z.clamp(0., self.end()) / 128.;
-        let i = u as usize;
-        let f = u.fract();
-        let a = self.nodes[i] as f32;
-        10. * (a
-            + (self.nodes.get(i + 1).copied().unwrap_or(self.nodes[i]) as f32 - a)
-                * f
-                * f
-                * (3. - 2. * f))
-    }
-    pub fn length(&self) -> f32 {
-        (0..self.end() as i32)
-            .map(|i| {
-                let z = i as f32;
-                (self.x(z + 1.) - self.x(z)).hypot(1.)
-            })
-            .sum()
-    }
-    pub fn heading(&self, z: f32) -> f32 {
-        ((self.x(z + 1.) - self.x(z - 1.)) * 0.5).atan()
-    }
-    pub fn gap(&self, z: f32) -> Option<f32> {
-        self.gaps
-            .iter()
-            .find(|&&(a, b)| z >= a as f32 && z < b as f32)
-            .map(|&(_, b)| b as f32)
-    }
-}
+pub use crate::track::{Frame, Track, TRACKS};
+use glam::Quat;
 #[derive(Default, Clone, Copy)]
 pub struct Input {
     pub steer: f32,
@@ -130,8 +14,7 @@ pub struct Input {
 // shape or colour when the driver changes input.
 pub struct TrailPoint {
     pub p: Vec3,
-    pub yaw: f32,
-    pub bank: f32,
+    pub rotation: Quat,
     pub power: f32,
     pub slip: f32,
     pub boost: bool,
@@ -173,6 +56,9 @@ pub struct Car {
     pub p: Vec3,
     pub v: Vec3,
     pub yaw: f32,
+    pub road: Frame,
+    pub distance: f32,
+    launch_up: Vec3,
     pub wheel: f32,
     pub camera_yaw: f32,
     pub finish: Option<f32>,
@@ -205,6 +91,23 @@ impl Car {
             ..Self::default()
         }
     }
+    pub fn place(&mut self, t: &Track, s: f32, offset: f32) {
+        self.distance = s;
+        self.safe = s;
+        self.road = t.at(s);
+        self.p = self.road.point(offset, 0.);
+        self.yaw = 0.;
+        self.camera_yaw = 0.;
+    }
+    pub fn facing(&self) -> Quat {
+        self.road.rot * Quat::from_rotation_y(self.yaw)
+    }
+    pub fn rotation(&self) -> Quat {
+        self.facing() * Quat::from_rotation_z(self.bank)
+    }
+    pub fn height(&self) -> f32 {
+        self.road.local(self.p).y
+    }
     pub fn boost_kick(&self) -> Vec3 {
         if self.boost <= 0. {
             return Vec3::ZERO;
@@ -218,7 +121,14 @@ impl Car {
         ) * envelope
     }
     pub fn speed(&self) -> f32 {
-        self.v.x.hypot(self.v.z) * 3.6
+        self.v
+            .reject_from_normalized(if self.air && self.launch_up.is_normalized() {
+                self.launch_up
+            } else {
+                self.road.up()
+            })
+            .length()
+            * 3.6
     }
     fn emit(&mut self, k: Input) {
         let speed = (self.speed() / 280.).min(1.);
@@ -234,14 +144,13 @@ impl Car {
             0.46
         };
         self.thrust += (drive - self.thrust) * DT * 18.;
-        let lateral = self.v.x * self.yaw.cos() - self.v.z * self.yaw.sin();
+        let lateral = self.v.dot(self.facing() * Vec3::X);
         let slip = (-lateral / 15. - self.bank * speed * 0.86).clamp(-1., 1.);
         self.slip += (slip - self.slip) * DT * 22.;
         let power = (speed.sqrt() * (0.17 + 0.96 * self.thrust)).min(1.);
         self.trail.push_front(TrailPoint {
             p: self.p,
-            yaw: self.yaw,
-            bank: self.bank,
+            rotation: self.rotation(),
             power,
             slip: self.slip,
             boost: self.boost > 0.,
@@ -253,29 +162,28 @@ impl Car {
         if self.wait > 0. {
             self.safe
         } else {
-            self.p.z
+            self.distance
         }
     }
     pub fn ai(&self, t: &Track) -> Input {
-        let z = self.p.z;
-        let look = 7. + self.v.z.max(0.) * 0.20;
-        let target = t.x(z + look) + 1.6;
-        let angle = ((target - self.p.x) / look).atan();
+        self.pilot(t, 1.6)
+    }
+    pub fn pilot(&self, t: &Track, lane: f32) -> Input {
+        let s = self.distance;
+        let speed = self.v.dot(self.road.forward());
+        let look = 7. + speed.max(0.) * 0.20;
+        let target = self.road.rot.conjugate() * (t.at(s + look).point(lane, 0.) - self.p);
+        let angle = target.x.atan2(target.z);
         let error = angle - self.yaw;
         Input {
             steer: (error.sin() * 6.).clamp(-1., 1.),
-            jump: t
-                .gaps
-                .iter()
-                .any(|&(a, _)| (0.0..11.0).contains(&(a as f32 - z)))
-                || t.blocks
-                    .iter()
-                    .any(|&(a, _)| (0.0..18.).contains(&(a as f32 - z))),
+            jump: t.gaps.iter().any(|&(a, _)| (0.0..11.0).contains(&(a - s)))
+                || t.blocks.iter().any(|&(a, _)| (0.0..18.).contains(&(a - s))),
             gas: self.boost == 0.
                 && self.charge >= 1.
                 && !self.air
                 && angle.abs() < 0.14
-                && self.v.z > 48.
+                && speed > 48.
                 && !self.boost_held,
             brake: false,
         }
@@ -284,9 +192,8 @@ impl Car {
         if self.wait > 0. {
             self.wait -= DT;
             // Drag keeps the wreck in view below the lip.
-            self.v.z *= 1. - DT * 3.5;
-            self.v.x *= 1. - DT * 2.;
-            self.v.y -= 36. * DT;
+            self.v *= 1. - DT * 3.;
+            self.v -= Vec3::Y * 36. * DT;
             self.p += self.v * DT;
             self.bank += DT * 3.2;
             self.yaw += DT * 1.4;
@@ -299,13 +206,10 @@ impl Car {
                 let elapsed = self.elapsed;
                 *self = Self {
                     chassis: self.chassis,
-                    ..Self::new(t.x(self.reset))
+                    ..Self::new(0.)
                 };
-                self.p.z = reset;
+                self.place(t, reset, 0.);
                 self.elapsed = elapsed;
-                self.yaw = t.heading(reset);
-                self.camera_yaw = self.yaw;
-                self.safe = reset;
                 self.falls = falls;
                 self.charge = charge;
                 self.boost_held = k.gas;
@@ -330,16 +234,10 @@ impl Car {
             self.boost = 1.15;
         }
         self.boost_held = k.gas;
-        if !self.air && self.boost == 0. && self.v.z > 35. {
-            let slope = (t.x(self.p.z + 1.) - t.x(self.p.z - 1.)) * 0.5;
-            let aligned = (self.v.x / self.v.z - slope).abs() < 0.18;
-            self.charge = (self.charge
-                + DT * if aligned && slope.abs() > 0.14 {
-                    0.63
-                } else {
-                    0.16
-                })
-            .min(4.);
+        if !self.air && self.boost == 0. && self.v.dot(self.road.forward()) > 35. {
+            let aligned = self.v.normalize().dot(self.road.forward()) > 0.984;
+            let turning = self.road.forward().dot(t.at(self.distance + 12.).forward()) < 0.9998;
+            self.charge = (self.charge + DT * if aligned && turning { 0.63 } else { 0.16 }).min(4.);
         }
         let old = self.p;
         self.wheel = k.steer;
@@ -352,13 +250,14 @@ impl Car {
             self.timed = t
                 .gaps
                 .iter()
-                .any(|&(a, _)| (0.0..8.).contains(&(a as f32 - self.p.z)));
-            self.v.y = 12.;
+                .any(|&(a, _)| (0.0..8.).contains(&(a - self.distance)));
+            self.launch_up = self.road.up();
+            self.v += self.launch_up * 12.;
             self.air = true;
         }
         self.held = k.jump;
         if self.air {
-            self.v.y -= 30. * DT;
+            self.v -= self.launch_up * 30. * DT;
         } else {
             self.grip = (self.grip + DT * 4.).min(1.);
             let speed = if k.brake {
@@ -370,7 +269,8 @@ impl Car {
             };
             // Accelerate along the current heading. Traction rotates momentum
             // toward the nose without snapping sideways on touchdown.
-            let magnitude = self.v.x.hypot(self.v.z);
+            let local = self.road.rot.conjugate() * self.v;
+            let magnitude = local.x.hypot(local.z);
             let next = magnitude
                 + (speed - magnitude).clamp(
                     -46. * DT,
@@ -380,7 +280,7 @@ impl Car {
                         self.chassis.acceleration
                     } * DT,
                 );
-            let velocity_heading = self.v.x.atan2(self.v.z);
+            let velocity_heading = local.x.atan2(local.z);
             let delta = self.yaw - velocity_heading;
             let heading = if magnitude < 1. {
                 self.yaw
@@ -388,22 +288,38 @@ impl Car {
                 velocity_heading
                     + delta.sin().atan2(delta.cos()) * DT * self.chassis.grip * self.grip
             };
-            self.v.x = next * heading.sin();
-            self.v.z = next * heading.cos();
+            self.v = self.road.rot * vec3(next * heading.sin(), 0., next * heading.cos());
         }
         self.p += self.v * DT;
-        let z = self.p.z;
-        for &(at, offset) in t.blocks {
-            let at = at as f32;
-            if (z - at).abs() < 2.8 && (self.p.x - t.x(at) - offset).abs() < 5. && self.p.y < 1.25 {
+        self.distance = t.project(self.p, self.distance, 3.);
+        let s = self.distance;
+        let next = t.at(s);
+        // Carry the attitude over changes in surface normal without steering
+        // the car through horizontal corners. Airborne momentum stays inertial.
+        let transport = Quat::from_rotation_arc(self.road.up(), next.up());
+        let relative = next.rot.conjugate() * transport * self.road.rot * Vec3::Z;
+        let change = relative.x.atan2(relative.z);
+        self.yaw += change;
+        self.camera_yaw += change;
+        if !self.air {
+            self.v = transport * self.v;
+        }
+        self.road = next;
+        let local = next.local(self.p);
+        for &(at, offset) in &t.blocks {
+            if (s - at).abs() < 2.8 && (local.x - offset).abs() < 5. && local.y < 1.25 {
                 self.fall(at + 6.);
                 return;
             }
         }
-        if self.p.y <= 0. {
-            if let Some(end) = t.gap(z) {
+        if self.air && local.y > 15. {
+            self.fall(self.safe);
+            return;
+        }
+        if !self.air || local.y <= 0. {
+            if let Some(end) = t.gap(s) {
                 self.fall(end + 4.);
-            } else if z < -6. || (self.p.x - t.x(z)).abs() > t.width {
+            } else if s < -6. || local.x.abs() > t.width {
                 self.fall(self.safe.max(0.));
             } else {
                 if self.air {
@@ -414,9 +330,9 @@ impl Car {
                     self.grip = 0.;
                 }
                 self.air = false;
-                self.p.y = 0.;
-                self.v.y = 0.;
-                self.safe = z;
+                self.p = next.point(local.x, 0.);
+                self.v = self.v.reject_from_normalized(next.up());
+                self.safe = s;
             }
         }
         if self.wait == 0. && self.p != old {
@@ -430,7 +346,7 @@ impl Car {
         self.air = true;
         self.boost = 0.;
         self.timed = false;
-        self.v.z *= 0.63;
+        self.v = self.v * 0.63 - self.road.up() * 3.;
     }
 }
 pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
@@ -441,10 +357,11 @@ pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
             car.trail.pop_back();
             continue;
         }
-        let previous = car.p.z;
+        let previous = car.distance;
         car.step(t, input);
-        if car.p.z >= t.end() && car.wait <= 0. {
-            let fraction = ((t.end() - previous) / (car.p.z - previous).max(0.0001)).clamp(0., 1.);
+        if car.distance >= t.end() && car.wait <= 0. {
+            let fraction =
+                ((t.end() - previous) / (car.distance - previous).max(0.0001)).clamp(0., 1.);
             car.finish = Some(car.elapsed + fraction * DT);
             car.v = Vec3::ZERO;
             car.boost = 0.;
@@ -478,17 +395,13 @@ fn collide(a: &mut Car, b: &mut Car) {
         return;
     }
     let delta = b.p - a.p;
-    if delta.y.abs() > 1.3 {
+    if delta.dot(a.road.up()).abs() > 1.3 || delta.dot(b.road.up()).abs() > 1.3 {
         return;
     }
-    // Separating axes of the two oriented chassis. Resolve the shallowest
-    // overlap so a side impact stays lateral even on a diagonal stretch.
-    let axes = |yaw: f32| {
-        let (sin, cos) = yaw.sin_cos();
-        [vec3(cos, 0., -sin), vec3(sin, 0., cos)]
-    };
-    let left = axes(a.yaw);
-    let right = axes(b.yaw);
+    // Resolve on both cars' oriented axes, including inverted frames.
+    let axes = |q: Quat| [q * Vec3::X, q * Vec3::Z];
+    let left = axes(a.facing());
+    let right = axes(b.facing());
     let mut depth = f32::INFINITY;
     let mut n = Vec3::ZERO;
     for axis in [left, right].into_iter().flatten() {
@@ -518,16 +431,16 @@ mod tests {
     use super::*;
     #[test]
     fn courses() {
-        for t in &TRACKS {
+        for t in TRACKS.iter() {
             let mut c = Car::new(2.);
             for _ in 0..12000 {
                 c.step(t, c.ai(t));
-                if c.p.z >= t.end() {
+                if c.distance >= t.end() {
                     break;
                 }
             }
             assert!(
-                c.p.z >= t.end() && c.falls == 0,
+                c.distance >= t.end() && c.falls == 0,
                 "{} {} {}",
                 t.name,
                 c.p.z,
@@ -554,11 +467,12 @@ mod tests {
     #[test]
     fn miss() {
         let mut c = Car::new(-20.);
-        c.p.z = 540.;
+        let t = &TRACKS[0];
+        c.place(t, t.gaps[0].0, 0.);
         for _ in 0..193 {
             c.step(&TRACKS[0], Input::default())
         }
-        assert_eq!(c.p.z, 560.);
+        assert_eq!(c.distance, t.gaps[0].1 + 4.);
         assert_eq!(c.v, Vec3::ZERO);
     }
     #[test]
@@ -571,16 +485,16 @@ mod tests {
 
 #[test]
 fn duels_finish_on_every_track() {
-    for t in &TRACKS {
+    for t in TRACKS.iter() {
         let mut cars = [Car::new(-2.), Car::new(2.)];
         for _ in 0..14400 {
             let keys = [cars[0].ai(t), cars[1].ai(t)];
             tick(&mut cars, t, keys);
-            if cars.iter().any(|c| c.p.z >= t.end()) {
+            if cars.iter().any(|c| c.distance >= t.end()) {
                 break;
             }
         }
-        assert!(cars.iter().any(|c| c.p.z >= t.end()), "{}", t.name);
+        assert!(cars.iter().any(|c| c.distance >= t.end()), "{}", t.name);
     }
 }
 
@@ -598,7 +512,7 @@ fn late_launch_rewards_only_a_successful_landing() {
     let t = &TRACKS[0];
     for (speed, success) in [(72., true), (19., false)] {
         let mut c = Car::new(-20.);
-        c.p.z = 535.;
+        c.place(t, t.gaps[0].0 - 5., 0.);
         c.v.z = speed;
         for _ in 0..98 {
             c.step(
@@ -733,12 +647,13 @@ fn empty_cells_and_brakes_limit_boost() {
 #[test]
 fn matching_the_bend_recharges_faster_than_crossing_it() {
     let t = &TRACKS[0];
-    let z = 192.;
-    let slope = (t.x(z + 1.) - t.x(z - 1.)) * 0.5;
+    let z = 166.;
+    let slope = t.at(z).forward().x / t.at(z).forward().z;
     let earned = |heading: f32| {
-        let mut c = Car::new(t.x(z));
+        let mut c = Car::new(0.);
+        c.place(t, z, 0.);
         c.charge = 0.;
-        c.p.z = z;
+
         c.v = vec3(heading * 60., 0., 60.);
         c.step(t, Input::default());
         c.charge
@@ -794,7 +709,7 @@ fn four_finish_times_are_locked_and_sorted() {
     let t = &TRACKS[0];
     let mut cars = crate::grid(4);
     for (c, d) in cars.iter_mut().zip([0.43, 0.13, 3., 6.]) {
-        c.p.z = t.end() - d;
+        c.place(t, t.end() - d, c.p.x);
         c.v.z = 60.;
     }
     tick(&mut cars, t, [Input::default(); 4]);
@@ -812,8 +727,8 @@ fn four_finish_times_are_locked_and_sorted() {
 fn barriers_can_be_jumped_or_avoided() {
     let t = &TRACKS[6];
     for (offset, jump, crash) in [(-4., false, true), (-4., true, false), (4., false, false)] {
-        let mut car = Car::new(t.x(185.) + offset);
-        car.p.z = 167.;
+        let mut car = Car::new(0.);
+        car.place(t, 167., offset);
         car.v.z = 60.;
         for _ in 0..55 {
             car.step(
@@ -829,7 +744,7 @@ fn barriers_can_be_jumped_or_avoided() {
 }
 #[test]
 fn four_cars_complete_every_track() {
-    for t in &TRACKS {
+    for t in TRACKS.iter() {
         let mut cars = crate::grid(4);
         for _ in 0..18000 {
             let inputs = std::array::from_fn::<_, 4, _>(|i| cars[i].ai(t));
@@ -840,4 +755,55 @@ fn four_cars_complete_every_track() {
         }
         assert!(cars.iter().all(|c| c.finish.is_some()), "{}", t.name);
     }
+}
+
+#[test]
+fn inverted_driving_keeps_progress_and_speed() {
+    let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
+    let mut c = Car::new(0.);
+    let mut inverted = false;
+    let mut backwards = false;
+    for _ in 0..6000 {
+        let old = c.progress();
+        c.step(t, c.ai(t));
+        assert!(c.progress() > old && c.progress() - old < 1.);
+        if c.road.up().y < -0.98 {
+            inverted = true;
+            assert!(c.v.z < 0. && c.speed() > 210. && (c.rotation() * Vec3::Y).y < -0.8);
+        }
+        if c.v.z < -35. {
+            backwards = true;
+        }
+        if c.progress() >= t.end() {
+            break;
+        }
+    }
+    assert!(inverted && backwards && c.progress() >= t.end() && c.falls == 0);
+}
+
+#[test]
+fn airborne_steering_does_not_redirect_a_jump_on_an_incline() {
+    let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
+    let mut cars = [Car::new(0.), Car::new(0.)];
+    for c in &mut cars {
+        c.place(t, 792., 0.);
+        assert!(c.road.forward().y > 0.1);
+        c.v = c.road.forward() * 60.;
+    }
+    for _ in 0..40 {
+        for (id, c) in cars.iter_mut().enumerate() {
+            c.step(
+                t,
+                Input {
+                    jump: true,
+                    steer: if id == 0 { 1. } else { -1. },
+                    ..Input::default()
+                },
+            );
+        }
+        assert!(cars[0].air && cars[1].air);
+        assert_eq!(cars[0].p, cars[1].p);
+        assert_eq!(cars[0].v, cars[1].v);
+    }
+    assert!((cars[0].yaw - cars[1].yaw).abs() > 1.);
 }
