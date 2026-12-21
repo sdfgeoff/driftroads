@@ -1,4 +1,4 @@
-/target
-
+/target/
+/.ruff_cache/
 *.blend[0-9]*
 __pycache__/

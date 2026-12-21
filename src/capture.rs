@@ -1,0 +1,246 @@
+//! Deterministic offscreen stills and video streams for visual checks.
+use crate::{
+    audio, grid,
+    race::*,
+    render::{Page, Render},
+    Session,
+};
+use glow::HasContext;
+use std::{fs::File, io::Write};
+
+enum Mode {
+    Still(String),
+    Tour,
+    Lineup,
+    Race(&'static str),
+    Reel,
+}
+pub struct Capture {
+    mode: Mode,
+    frame: u32,
+    result_frames: u32,
+    recording: Option<(File, audio::Motor)>,
+    pixels: Vec<u8>,
+}
+fn course(name: &str) -> usize {
+    TRACKS
+        .iter()
+        .position(|t| t.name == name)
+        .expect("missing preview course")
+}
+impl Capture {
+    pub fn requested() -> Result<Option<Self>, String> {
+        let Some(arg) = std::env::args().nth(1) else {
+            return Ok(None);
+        };
+        let mode = match arg.as_str() {
+            "--tour" => Mode::Tour,
+            "--lineup" => Mode::Lineup,
+            "--reel" => Mode::Reel,
+            "--orbit-reel" => Mode::Race("ORBITAL"),
+            "--vertigo-reel" => Mode::Race("VERTIGO"),
+            "--menu" | "--map" | "--vertigo" | "--orbital" | "--loop" | "--inverted"
+            | "--climb" | "--cars" | "--cars2" | "--cars3" | "--cars4" | "--four" | "--three"
+            | "--switchback" | "--barriers" | "--results" | "--waiting" | "--obstacle"
+            | "--controls" | "--split" | "--solo" | "--gap" | "--garage" | "--front"
+            | "--interior" | "--console" | "--driver" => Mode::Still(arg),
+            _ => return Err(format!("Unknown preview option {arg}")),
+        };
+        std::fs::create_dir_all("target").map_err(|e| e.to_string())?;
+        let recording = if matches!(mode, Mode::Reel | Mode::Race(_)) {
+            Some((
+                File::create("target/motor.f32").map_err(|e| e.to_string())?,
+                audio::Motor::offline(),
+            ))
+        } else {
+            None
+        };
+        Ok(Some(Self {
+            mode,
+            frame: 0,
+            result_frames: 0,
+            recording,
+            pixels: vec![],
+        }))
+    }
+    pub fn video(&self) -> bool {
+        !matches!(self.mode, Mode::Still(_))
+    }
+    pub fn setup(&self, r: &mut Render, game: &mut Session) {
+        if let Mode::Still(ref arg) = self.mode {
+            let name = arg.as_str();
+            r.rig.preview(name);
+            game.players = match name {
+                "--split" | "--cars2" => 2,
+                "--cars3" | "--three" => 3,
+                "--cars4" | "--four" | "--waiting" | "--results" => 4,
+                _ => 1,
+            };
+            if game.players >= 3 {
+                r.rig.model = if name == "--cars4" {
+                    [1, 2, 3, 4]
+                } else {
+                    [0, 1, 2, 4]
+                };
+                r.rig.paint = [0; 4];
+            }
+            game.menu = !matches!(
+                name,
+                "--driver"
+                    | "--solo"
+                    | "--split"
+                    | "--gap"
+                    | "--four"
+                    | "--three"
+                    | "--waiting"
+                    | "--results"
+                    | "--obstacle"
+                    | "--loop"
+                    | "--inverted"
+                    | "--climb"
+            );
+            game.level = match name {
+                "--switchback" => course("SWITCHBACK"),
+                "--vertigo" => course("VERTIGO"),
+                "--orbital" | "--loop" | "--inverted" | "--climb" => course("ORBITAL"),
+                "--barriers" | "--obstacle" => course("BARRICADE"),
+                _ => 0,
+            };
+            r.rig.select_map(game.level);
+            game.time = 2.;
+            if !game.menu {
+                game.cars = grid(game.players, r.rig.model);
+                let start = match name {
+                    "--gap" => 479.,
+                    "--loop" => 50.,
+                    "--inverted" => 313.,
+                    "--climb" => 215.,
+                    "--obstacle" => 105.,
+                    _ => 102.,
+                };
+                let track = &TRACKS[game.level];
+                for car in &mut game.cars {
+                    car.place(track, start, car.p.x);
+                    car.v = car.road.forward() * 61.;
+                }
+                for _ in 0..93 {
+                    let keys: Vec<_> = game.cars.iter().map(|c| c.ai(track)).collect();
+                    tick(&mut game.cars, track, keys);
+                }
+                game.time = game.cars[0].distance / 38.;
+                if matches!(name, "--waiting" | "--results") {
+                    game.finished = name == "--results";
+                    for (i, c) in game.cars.iter_mut().enumerate() {
+                        if i == 0 || game.finished {
+                            c.finish = Some(17.2 + i as f32 * 0.65);
+                            c.place(track, track.end(), 0.);
+                            c.v = glam::Vec3::ZERO;
+                            c.trail.clear();
+                        }
+                    }
+                }
+            }
+        } else {
+            if matches!(self.mode, Mode::Lineup) {
+                game.players = 4;
+                game.level = course("VERTIGO");
+                r.rig.model = [1, 2, 3, 4];
+                r.rig.paint = [0; 4];
+            }
+            game.cars = grid(game.players, r.rig.model);
+            if let Mode::Race(name) = self.mode {
+                game.level = course(name);
+            }
+            game.menu = matches!(self.mode, Mode::Tour | Mode::Lineup);
+            game.time = 0.;
+        }
+    }
+    pub fn advance(&self, r: &mut Render, game: &mut Session) {
+        match self.mode {
+            Mode::Still(_) => {}
+            Mode::Lineup => {
+                r.rig.page = if self.frame < 330 {
+                    Page::Map
+                } else {
+                    Page::Cars
+                };
+                r.rig.select_map(game.level);
+                r.rig.advance(1. / 30.);
+            }
+            Mode::Tour => r.rig.tour(self.frame),
+            Mode::Race(_) | Mode::Reel => {
+                let t = &TRACKS[game.level];
+                for _ in 0..4 {
+                    let c = &game.cars[0];
+                    let mut k = c.pilot(t, -2.2);
+                    if matches!(self.mode, Mode::Reel) {
+                        k.overdrive = game.time < 1.6 || c.distance > 270.;
+                        k.brake = (1.76..2.38).contains(&game.time);
+                        if (1.6..1.76).contains(&game.time) {
+                            k.steer = -0.87;
+                        }
+                    }
+                    let k2 = game.cars[1].ai(t);
+                    tick(&mut game.cars, t, [k, k2]);
+                    game.finished = game.cars.iter().all(|car| car.finish.is_some());
+                    game.time += DT;
+                }
+            }
+        }
+    }
+    /// Returns true once the last frame has been written.
+    pub fn write(
+        &mut self,
+        r: &Render,
+        game: &Session,
+        (w, h): (u32, u32),
+    ) -> Result<bool, String> {
+        self.pixels.resize((w * h * 3) as usize, 0);
+        let buf = &mut self.pixels;
+        unsafe {
+            r.gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+            r.gl.read_pixels(
+                0,
+                0,
+                w as i32,
+                h as i32,
+                glow::RGB,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(buf)),
+            );
+            assert_eq!(r.gl.get_error(), 0);
+        }
+        if !matches!(self.mode, Mode::Still(_)) {
+            std::io::stdout()
+                .lock()
+                .write_all(buf)
+                .map_err(|e| e.to_string())?;
+            if let Some((audio, synth)) = self.recording.as_mut() {
+                use sdl2::audio::AudioCallback;
+                let mut samples = [0f32; 1600];
+                synth.update(&game.cars[0], !game.finished);
+                synth.callback(&mut samples);
+                audio
+                    .write_all(bytemuck::cast_slice(&samples))
+                    .map_err(|e| e.to_string())?;
+            }
+
+            self.frame += 1;
+            if game.finished {
+                self.result_frames += 1;
+            }
+            return Ok(match self.mode {
+                Mode::Race(_) => self.result_frames >= 60 || self.frame >= 2400,
+                _ => self.frame >= 600,
+            });
+        }
+        let mut out =
+            std::io::BufWriter::new(File::create("target/preview.ppm").map_err(|e| e.to_string())?);
+        writeln!(out, "P6\n{w} {h}\n255").map_err(|e| e.to_string())?;
+        for row in buf.chunks_exact(w as usize * 3).rev() {
+            out.write_all(row).map_err(|e| e.to_string())?;
+        }
+        out.flush().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}

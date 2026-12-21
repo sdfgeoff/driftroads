@@ -1,12 +1,45 @@
 // Assign pads from the last seat backwards. One keyboard plus one pad works
 // for a duel, and connecting another pad never steals an occupied slot.
-use crate::{race::Input, Page, BINDINGS};
+use crate::{
+    race::{Input, DT},
+    Page,
+};
 use sdl2::{
     controller::{Axis, Button as B, GameController},
     event::Event,
-    keyboard::{Keycode as K, Mod},
+    keyboard::{Keycode as K, Mod, Scancode as S},
     GameControllerSubsystem,
 };
+
+pub const BINDINGS: [[S; 5]; 4] = [
+    [S::A, S::D, S::W, S::S, S::Space],
+    [S::Left, S::Right, S::Up, S::Down, S::RShift],
+    [S::J, S::L, S::I, S::K, S::U],
+    [S::Kp4, S::Kp6, S::Kp8, S::Kp5, S::Kp0],
+];
+const OVERDRIVE: [S; 4] = [S::LShift, S::RCtrl, S::O, S::KpEnter];
+
+pub fn keyboard(id: usize, players: usize, steering: &mut f32, down: impl Fn(S) -> bool) -> Input {
+    // In solo mode either of the first two keyboard layouts is available.
+    let pressed =
+        |index: usize| down(BINDINGS[id][index]) || (players == 1 && down(BINDINGS[1][index]));
+    let direction = pressed(1) as i32 - pressed(0) as i32;
+    let direction = direction as f32;
+    *steering = if direction == 0. {
+        0.
+    } else if *steering * direction <= 0. {
+        direction * 0.37
+    } else {
+        direction * (steering.abs() + DT * 2.8).min(1.)
+    };
+    Input {
+        steer: *steering,
+        gas: pressed(2),
+        brake: pressed(3),
+        jump: pressed(4),
+        overdrive: down(OVERDRIVE[id]) || (players == 1 && down(OVERDRIVE[1])),
+    }
+}
 
 pub struct Pads {
     bus: Option<GameControllerSubsystem>,
@@ -128,4 +161,16 @@ fn each_pad_selects_its_own_car() {
         assert_eq!(scancode, Some(keys[1]));
     }
     assert!(command(None, 0, B::A, false).is_none());
+}
+
+#[test]
+fn solo_accepts_arrows_without_sharing_them_in_a_duel() {
+    let keys = |key| matches!(key, S::Up | S::Right | S::RCtrl);
+    let mut steering = 0.;
+    let solo = keyboard(0, 1, &mut steering, keys);
+    assert!(solo.gas && solo.overdrive && solo.steer > 0.);
+    let first = keyboard(0, 2, &mut steering, keys);
+    assert!(!first.gas && !first.overdrive && first.steer == 0.);
+    let second = keyboard(1, 2, &mut steering, keys);
+    assert!(second.gas && second.overdrive && second.steer > 0.);
 }

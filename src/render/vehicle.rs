@@ -4,27 +4,45 @@ use super::*;
 use glam::{Mat3, Vec4};
 use std::collections::BTreeMap;
 
-// Local trail sockets. The Revenant's two adjoining nozzles on each
-// side share one ribbon, centred between the two outlets.
-pub(super) fn engine(model: usize) -> Vec3 {
-    [
-        vec3(0.66, -0.194, -2.47),
-        vec3(0.584, -0.199, -2.47),
-        vec3(0.775, -0.189, -2.47),
-        vec3(0.209, -0.192, -2.47),
-        vec3(0.645, -0.19, -2.47),
-    ][model]
+// Keep each body, paint swatch and trail sockets together in chassis order.
+pub(super) struct Asset {
+    pub glb: &'static [u8],
+    pub paint: u32,
+    pub engine: Vec3,
+    pub tip: Vec3,
 }
-
-pub(super) fn tip(model: usize) -> Vec3 {
-    [
-        vec3(1.16, 0.64, -2.36),
-        vec3(1.035, 0.439, -2.367),
-        vec3(1.11, 0.75, -2.35),
-        vec3(0.972, 0.346, -2.373),
-        vec3(0.926, 0.551, -2.28),
-    ][model]
-}
+pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
+    Asset {
+        glb: include_bytes!("../../assets/fastback.glb"),
+        paint: 0x9352dc,
+        engine: vec3(0.66, -0.194, -2.47),
+        tip: vec3(1.16, 0.64, -2.36),
+    },
+    Asset {
+        glb: include_bytes!("../../assets/placeholders/08-longbow.glb"),
+        paint: 0xec5325,
+        engine: vec3(0.584, -0.199, -2.47),
+        tip: vec3(1.035, 0.439, -2.367),
+    },
+    Asset {
+        glb: include_bytes!("../../assets/placeholders/10-crossfire.glb"),
+        paint: 0xffc600,
+        engine: vec3(0.775, -0.189, -2.47),
+        tip: vec3(1.11, 0.75, -2.35),
+    },
+    Asset {
+        glb: include_bytes!("../../assets/placeholders/11-revenant.glb"),
+        paint: 0x811754,
+        engine: vec3(0.209, -0.192, -2.47),
+        tip: vec3(0.972, 0.346, -2.373),
+    },
+    Asset {
+        glb: include_bytes!("../../assets/placeholders/12-sundowner.glb"),
+        paint: 0x2977bc,
+        engine: vec3(0.645, -0.19, -2.47),
+        tip: vec3(0.926, 0.551, -2.28),
+    },
+];
 pub(super) const EYE: Vec3 = vec3(-0.43, 0.56, -0.095);
 const PARTS: [&str; 9] = [
     "", "Door.L", "Door.R", "Lamp.L", "Lamp.R", "Steering", "Wing", "Needle.L", "Needle.R",
@@ -259,7 +277,7 @@ unsafe fn texture(g: &gl::Context, w: u32, h: u32, data: &[u8], srgb: bool) -> g
 }
 impl Model {
     pub(super) unsafe fn load(g: &gl::Context, program: gl::Program, bytes: &[u8]) -> Self {
-        let file = gltf::Gltf::from_slice(bytes).expect("invalid Fastback GLB");
+        let file = gltf::Gltf::from_slice(bytes).expect("invalid car GLB");
         let model = Mesh::load(&file);
         let data = file.blob.as_deref().unwrap();
         let mut textures = BTreeMap::new();
@@ -383,7 +401,7 @@ pub(super) fn car_matrix(c: &Car) -> Mat4 {
 
 #[test]
 fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
-    let glb = gltf::Gltf::from_slice(include_bytes!("../../assets/fastback.glb")).unwrap();
+    let glb = gltf::Gltf::from_slice(ASSETS[0].glb).unwrap();
     let model = Mesh::load(&glb);
     assert!(model.found[1..].iter().all(|v| *v));
     assert!(model.pivots[1].x < 0. && model.pivots[2].x > 0.);
@@ -404,24 +422,15 @@ fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
 
 #[test]
 fn blockouts_have_live_lights_paint_and_matching_trail_sockets() {
-    for (id, data) in [
-        include_bytes!("../../assets/placeholders/08-longbow.glb").as_slice(),
-        include_bytes!("../../assets/placeholders/10-crossfire.glb").as_slice(),
-        include_bytes!("../../assets/placeholders/11-revenant.glb").as_slice(),
-        include_bytes!("../../assets/placeholders/12-sundowner.glb").as_slice(),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let model = Mesh::load(&gltf::Gltf::from_slice(data).unwrap());
-        let index = id + 1;
+    for (index, asset) in ASSETS.iter().enumerate().skip(1) {
+        let model = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
         let popup = matches!(index, 2 | 4);
         assert_eq!(model.found[3..5], [popup; 2]);
         let vertices = model.vertices.chunks_exact(STRIDE);
         for material in [2, 3, 4, 8] {
             assert!(vertices.clone().any(|v| v[17] == material as f32));
         }
-        for socket in [engine(index), tip(index)] {
+        for socket in [asset.engine, asset.tip] {
             assert!(vertices
                 .clone()
                 .any(|v| Vec3::from_slice(v).distance(socket) < 0.19));

@@ -1,0 +1,501 @@
+use super::*;
+#[test]
+fn every_chassis_completes_every_course_without_a_fall() {
+    let mut failures = vec![];
+    for t in TRACKS.iter() {
+        for chassis in &CHASSIS {
+            let mut c = Car::new(2.);
+            c.chassis = chassis;
+            for _ in 0..12000 {
+                let prior = c.falls;
+                c.step(t, c.ai(t));
+                if c.falls != prior {
+                    failures.push((
+                        t.name.as_str(),
+                        chassis.name,
+                        c.distance,
+                        c.road.local(c.p).x,
+                    ));
+                }
+                if c.distance >= t.end() {
+                    break;
+                }
+            }
+            assert!(c.distance >= t.end(), "{} {}", t.name, chassis.name);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+#[test]
+fn flight() {
+    let mut c = Car::new(0.);
+    c.v.z = 30.;
+    for _ in 0..60 {
+        c.step(
+            &TRACKS[0],
+            Input {
+                jump: true,
+                steer: 1.,
+                ..Default::default()
+            },
+        );
+    }
+    assert!(c.yaw > 0.7 && c.p.x == 0. && c.v.z == 30.);
+}
+#[test]
+fn miss() {
+    let mut c = Car::new(-20.);
+    let t = &TRACKS[0];
+    c.place(t, t.gaps[0].0, 0.);
+    for _ in 0..193 {
+        c.step(&TRACKS[0], Input::default())
+    }
+    assert_eq!(c.distance, t.gaps[0].1 + 4.);
+    assert_eq!(c.v, Vec3::ZERO);
+}
+#[test]
+fn bump() {
+    let mut c = [Car::new(-1.), Car::new(1.)];
+    tick(&mut c, &TRACKS[0], [Input::default(); 2]);
+    assert!(c[0].v.x < 0. && c[1].v.x > 0.);
+}
+
+#[test]
+fn duels_finish_on_every_track() {
+    for t in TRACKS.iter() {
+        let mut cars = [Car::new(-2.), Car::new(2.)];
+        for _ in 0..14400 {
+            let keys = [cars[0].ai(t), cars[1].ai(t)];
+            tick(&mut cars, t, keys);
+            if cars.iter().any(|c| c.distance >= t.end()) {
+                break;
+            }
+        }
+        assert!(cars.iter().any(|c| c.distance >= t.end()), "{}", t.name);
+    }
+}
+
+#[test]
+fn falls_below_the_road_before_reset() {
+    let mut c = Car::new(13.);
+    c.v.z = 72.;
+    for _ in 0..60 {
+        c.step(&TRACKS[0], Input::default());
+    }
+    assert!(c.wait > 0. && c.p.y < -3. && c.bank.abs() > 1.);
+}
+#[test]
+fn late_launch_rewards_only_a_successful_landing() {
+    let t = &TRACKS[0];
+    for (speed, success) in [(72., true), (19., false)] {
+        let mut c = Car::new(-20.);
+        c.place(t, t.gaps[0].0 - 5., 0.);
+        c.v.z = speed;
+        for _ in 0..98 {
+            c.step(
+                t,
+                Input {
+                    jump: true,
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(c.boost > 0., success);
+        assert_eq!(c.wait > 0., !success);
+    }
+}
+
+#[test]
+fn exhaust_preserves_throttle_history() {
+    let mut car = Car::new(0.);
+    car.v = vec3(3., 12., 4.);
+    assert_eq!(car.speed(), 18.);
+    car.v.z = 72.;
+    for _ in 0..32 {
+        car.step(
+            &TRACKS[0],
+            Input {
+                overdrive: true,
+                ..Default::default()
+            },
+        );
+    }
+    let full = car.trail[0].power;
+    for _ in 0..20 {
+        car.step(
+            &TRACKS[0],
+            Input {
+                brake: true,
+                ..Default::default()
+            },
+        );
+    }
+    assert!(car.trail[0].power < full * 0.3);
+    assert_eq!(car.trail[20].power, full);
+    let idle = car.trail[0].power;
+    car.v = Vec3::ZERO;
+    car.emit(Input::default());
+    assert!(car.trail[0].power < idle);
+}
+
+#[test]
+fn wing_trails_mirror_through_turns() {
+    let mut left = Car::new(0.);
+    let mut right = Car::new(0.);
+    for _ in 0..12 {
+        left.v.z = 60.;
+        right.v.z = 60.;
+        left.step(
+            &TRACKS[0],
+            Input {
+                steer: -1.,
+                ..Default::default()
+            },
+        );
+        right.step(
+            &TRACKS[0],
+            Input {
+                steer: 1.,
+                ..Default::default()
+            },
+        );
+    }
+    let l = &left.trail[0];
+    let r = &right.trail[0];
+    assert_eq!(l.wing(1.), r.wing(-1.));
+    assert!(l.wing(1.) > l.wing(-1.));
+}
+
+#[test]
+fn boost_requires_a_fresh_press_and_cannot_be_spent_in_flight() {
+    let mut car = Car::new(0.);
+    let press = Input {
+        overdrive: true,
+        ..Default::default()
+    };
+    for _ in 0..115 {
+        car.step(&TRACKS[0], press);
+    }
+    assert!(car.speed() > 310.);
+    for _ in 0..32 {
+        car.step(&TRACKS[0], press);
+    }
+    assert_eq!(car.boost, 0.);
+    assert!((3.0..3.1).contains(&car.charge));
+    car.step(
+        &TRACKS[0],
+        Input {
+            jump: true,
+            ..Default::default()
+        },
+    );
+    let energy = car.charge;
+    let v = car.v.z;
+    car.step(&TRACKS[0], press);
+    assert_eq!(car.v.z, v);
+    assert_eq!(car.charge, energy);
+}
+
+#[test]
+fn empty_cells_and_brakes_limit_boost() {
+    let mut c = Car::new(0.);
+    let key = Input {
+        overdrive: true,
+        ..Default::default()
+    };
+    c.charge = 0.;
+    c.step(&TRACKS[0], key);
+    assert_eq!(c.boost, 0.);
+    c.charge = 1.;
+    c.step(&TRACKS[0], Input::default());
+    c.step(&TRACKS[0], key);
+    assert_eq!(c.charge, 0.);
+    assert!(c.boost > 0.);
+    c.step(
+        &TRACKS[0],
+        Input {
+            brake: true,
+            ..Default::default()
+        },
+    );
+    assert!(c.flap > 0. && c.boost == 0.);
+}
+
+#[test]
+fn matching_the_bend_recharges_faster_than_crossing_it() {
+    let t = &TRACKS[0];
+    let z = 166.;
+    let slope = t.at(z).forward().x / t.at(z).forward().z;
+    let earned = |heading: f32| {
+        let mut c = Car::new(0.);
+        c.place(t, z, 0.);
+        c.charge = 0.;
+
+        c.v = vec3(heading * 60., 0., 60.);
+        c.step(t, Input::default());
+        c.charge
+    };
+    assert!(earned(slope) > 3. * earned(0.));
+}
+
+#[test]
+fn shake_is_a_short_impulse_and_engine_trail_spans_a_second() {
+    let mut car = Car::new(0.);
+    car.v.z = 60.;
+    assert_eq!(car.boost_kick(), Vec3::ZERO);
+    car.step(
+        &TRACKS[0],
+        Input {
+            overdrive: true,
+            ..Default::default()
+        },
+    );
+    let kick = car.boost_kick().length();
+    assert!(kick > 0.4);
+    for _ in 0..60 {
+        car.step(&TRACKS[0], Input::default());
+    }
+    assert!(car.boost_kick().length() < kick * 0.04);
+    for _ in 0..64 {
+        car.step(&TRACKS[0], Input::default());
+    }
+    assert!(car.trail[0].p.z - car.trail[120].p.z > 80.);
+}
+
+#[test]
+fn release_keeps_heading_and_traction_aligns_velocity() {
+    let mut c = Car::new(0.);
+    for _ in 0..15 {
+        c.step(
+            &TRACKS[0],
+            Input {
+                steer: 1.,
+                ..Input::default()
+            },
+        );
+    }
+    let heading = c.yaw;
+    for _ in 0..100 {
+        c.step(&TRACKS[0], Input::default());
+    }
+    assert!(heading > 0.2 && (heading - c.yaw).abs() < 0.001);
+    assert!((heading - c.v.x.atan2(c.v.z)).abs() < 0.001);
+}
+#[test]
+fn four_finish_times_are_locked_and_sorted() {
+    let t = &TRACKS[0];
+    let mut cars = crate::grid(4, [0; 4]);
+    for (c, d) in cars.iter_mut().zip([0.43, 0.13, 3., 6.]) {
+        c.place(t, t.end() - d, c.p.x);
+        c.v.z = 60.;
+    }
+    tick(&mut cars, t, [Input::default(); 4]);
+    let first = cars[1].finish.unwrap();
+    assert!(first < cars[0].finish.unwrap());
+    assert!(cars[2].finish.is_none() && cars[3].finish.is_none());
+    assert_eq!(standings(&cars), [1, 0, 2, 3]);
+    for _ in 0..30 {
+        tick(&mut cars, t, [Input::default(); 4]);
+    }
+    assert_eq!(cars[1].finish, Some(first));
+    assert!(cars.iter().all(|c| c.finish.is_some()));
+}
+#[test]
+fn barriers_can_be_jumped_or_avoided() {
+    let t = &TRACKS[6];
+    for (offset, jump, crash) in [(-4., false, true), (-4., true, false), (4., false, false)] {
+        let mut car = Car::new(0.);
+        car.place(t, 167., offset);
+        car.v.z = 60.;
+        for _ in 0..55 {
+            car.step(
+                t,
+                Input {
+                    jump,
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(car.wait > 0., crash);
+    }
+}
+#[test]
+fn four_cars_complete_every_track() {
+    for t in TRACKS.iter() {
+        let mut cars = crate::grid(4, [0; 4]);
+        for _ in 0..18000 {
+            let inputs = std::array::from_fn::<_, 4, _>(|i| cars[i].ai(t));
+            tick(&mut cars, t, inputs);
+            if cars.iter().all(|c| c.finish.is_some()) {
+                break;
+            }
+        }
+        assert!(cars.iter().all(|c| c.finish.is_some()), "{}", t.name);
+    }
+}
+
+#[test]
+fn inverted_driving_keeps_progress_and_speed() {
+    let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
+    let mut c = Car::new(0.);
+    let mut inverted = false;
+    let mut backwards = false;
+    for _ in 0..6000 {
+        let old = c.progress();
+        c.step(t, c.ai(t));
+        assert!(c.progress() > old && c.progress() - old < 1.);
+        if c.road.up().y < -0.98 {
+            inverted = true;
+            assert!(c.v.z < 0. && c.speed() > 210. && (c.rotation() * Vec3::Y).y < -0.8);
+        }
+        if c.v.z < -35. {
+            backwards = true;
+        }
+        if c.progress() >= t.end() {
+            break;
+        }
+    }
+    assert!(inverted && backwards && c.progress() >= t.end() && c.falls == 0);
+}
+
+#[test]
+fn airborne_steering_does_not_redirect_a_jump_on_an_incline() {
+    let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
+    let mut cars = [Car::new(0.), Car::new(0.)];
+    for c in &mut cars {
+        c.place(t, 792., 0.);
+        assert!(c.road.forward().y > 0.1);
+        c.v = c.road.forward() * 60.;
+    }
+    for _ in 0..40 {
+        for (id, c) in cars.iter_mut().enumerate() {
+            c.step(
+                t,
+                Input {
+                    jump: true,
+                    steer: if id == 0 { 1. } else { -1. },
+                    ..Input::default()
+                },
+            );
+        }
+        assert!(cars[0].air && cars[1].air);
+        assert_eq!(cars[0].p, cars[1].p);
+        assert_eq!(cars[0].v, cars[1].v);
+    }
+    assert!((cars[0].yaw - cars[1].yaw).abs() > 1.);
+}
+
+#[test]
+fn afterburn_takeoff_windows_at_cruise() {
+    let t = TRACKS.iter().find(|t| t.name == "AFTERBURN").unwrap();
+    for &(start, end) in &t.gaps {
+        // Sweep the input by one physics tick at a time on the centreline.
+        let mut cleared = 0;
+        for ticks in 1..=60 {
+            let mut car = Car::new(0.);
+            car.place(t, start - ticks as f32 * DT * FASTBACK.cruise, 0.);
+            car.v = car.road.forward() * FASTBACK.cruise;
+            for i in 0..100 {
+                car.step(
+                    t,
+                    Input {
+                        jump: i == 0,
+                        ..Default::default()
+                    },
+                );
+                if !car.air || car.wait > 0. {
+                    break;
+                }
+            }
+            if car.distance >= end && !car.air && car.wait == 0. {
+                cleared += 1;
+            }
+        }
+        let window = cleared as f32 * DT;
+        assert!(
+            (0.20..=0.301).contains(&window),
+            "gap at {start}: {window}s"
+        );
+    }
+}
+
+#[test]
+fn barricade_slaloms_require_subsecond_choices_at_full_throttle() {
+    let t = TRACKS.iter().find(|t| t.name == "BARRICADE").unwrap();
+    let mut obstacles: Vec<_> = t.gaps.iter().chain(&t.blocks).map(|&(s, _)| s).collect();
+    obstacles.sort_by(f32::total_cmp);
+    let mut pairs = 0;
+    for pair in obstacles.windows(2) {
+        let spacing = pair[1] - pair[0];
+        if spacing < FASTBACK.throttle_speed {
+            pairs += 1;
+        }
+    }
+    assert!(pairs >= 11);
+}
+
+#[test]
+fn selected_chassis_controls_speed_and_overdrive_through_respawn() {
+    let t = &TRACKS[0];
+    for (model, chassis) in CHASSIS.iter().enumerate() {
+        let mut cars = crate::grid(1, [model, 0, 0, 0]);
+        let c = &mut cars[0];
+        let gas = Input {
+            gas: true,
+            ..Input::default()
+        };
+        for _ in 0..160 {
+            c.step(t, Input::default());
+        }
+        assert!((c.speed() / 3.6 - chassis.cruise).abs() < 0.01);
+        for _ in 0..66 {
+            c.step(t, gas);
+        }
+        assert!((c.speed() / 3.6 - chassis.throttle_speed).abs() < 0.01);
+        assert_eq!(c.charge, 4.);
+        c.step(
+            t,
+            Input {
+                overdrive: true,
+                ..gas
+            },
+        );
+        assert_eq!(c.boost, chassis.duration);
+        for _ in 0..40 {
+            c.step(t, gas);
+        }
+        assert!((c.speed() / 3.6 - chassis.throttle_speed * chassis.multiplier).abs() < 0.01);
+        c.place(t, 0., 0.);
+        for _ in 0..120 {
+            c.step(t, Input { brake: true, ..gas });
+        }
+        assert!((c.speed() / 3.6 - 24.).abs() < 0.01);
+        assert_eq!(c.boost, 0.);
+        c.fall(10.);
+        for _ in 0..200 {
+            c.step(t, Input::default());
+        }
+        assert_eq!(c.chassis.name, chassis.name);
+    }
+}
+
+#[test]
+fn tight_courses_reward_lifting_off() {
+    for t in TRACKS
+        .iter()
+        .filter(|t| matches!(t.name.as_str(), "KNIFE EDGE" | "SWITCHBACK"))
+    {
+        let mut c = Car::new(2.);
+        for _ in 0..6000 {
+            let mut k = c.ai(t);
+            k.gas = true;
+            k.overdrive = c.boost == 0.;
+            k.brake = false;
+            c.step(t, k);
+            if c.distance >= t.end() || c.wait > 0. {
+                break;
+            }
+        }
+        assert!(c.falls > 0, "{} was cleared at continuous throttle", t.name);
+    }
+}

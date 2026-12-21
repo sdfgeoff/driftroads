@@ -1,5 +1,7 @@
 mod course;
 mod garage;
+mod screen;
+mod turntable;
 pub use garage::{viewport, Action, Page};
 pub const TINT: [u32; 4] = [CY, PK, GOLD, 0x91ff67];
 mod probe;
@@ -86,16 +88,9 @@ impl Render {
             g.get_program_info_log(program)
         );
         g.use_program(Some(program));
-        let files: [&[u8]; 5] = [
-            include_bytes!("../assets/fastback.glb"),
-            include_bytes!("../assets/placeholders/08-longbow.glb"),
-            include_bytes!("../assets/placeholders/10-crossfire.glb"),
-            include_bytes!("../assets/placeholders/11-revenant.glb"),
-            include_bytes!("../assets/placeholders/12-sundowner.glb"),
-        ];
-        let models = files
+        let models = vehicle::ASSETS
             .iter()
-            .map(|file| vehicle::Model::load(&g, program, file))
+            .map(|asset| vehicle::Model::load(&g, program, asset.glb))
             .collect();
         let stream = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(stream));
@@ -589,10 +584,10 @@ impl Render {
                     let age = i as f32 / lifetime;
                     let rot = sample.rotation;
                     let origin = if wing {
-                        vehicle::tip(model) * vec3(side, 1., 1.)
+                        vehicle::ASSETS[model].tip * vec3(side, 1., 1.)
                             + Vec3::Y * sample.flap * if model == 0 { 0.094 } else { 0. }
                     } else {
-                        vehicle::engine(model) * vec3(side, 1., 1.)
+                        vehicle::ASSETS[model].engine * vec3(side, 1., 1.)
                     };
                     let flare = if wing {
                         side * age * strength * 1.3

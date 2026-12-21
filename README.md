@@ -18,11 +18,9 @@ Single-player races accept either of the first two layouts.
 3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
 4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
 
-Cars automatically accelerate to cruising speed. Read the road edges to judge the takeoff point. Aim before takeoff. Steering in flight rotates your car and sets up your landing. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Finish times lock individually and finished cars leave the other drivers’ paths.
+Cars automatically accelerate to cruising speed. Read the road edges to judge the takeoff point. Aim before takeoff. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Finish times lock individually and finished cars leave the other drivers’ paths.
 
-## Development
-
-Run `cargo test` for simulations. With SDL's offscreen driver available, run `SDL_VIDEODRIVER=offscreen cargo run --release -- --split` to render a preview into `target/preview.ppm`. Other previews include `--menu`, `--solo`, `--gap`, `--cars2`, `--cars3`, `--cars4`, `--three`, `--four`, `--obstacle`, `--switchback` and `--barriers`. The `--waiting` and `--results` previews use staged finish times for layout checks.
+## Courses
 
 The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves, turns, loops, straights, gaps, obstacles and scenery. [Track authoring](assets/TRACKS.md) explains how to connect them. Air Mail chains jumps across short platforms. Orbital introduces a full vertical loop. Vertigo combines an overpass, six jumps, a loop and a banked climbing spiral. The hover system holds the car to the road even at low speed. Jumping releases it and gravity acts toward the launch plane until landing.
 
@@ -32,14 +30,11 @@ The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves,
 2. Jump during the final eight metres before a gap and land safely to earn a full burst of overdrive. At cruising speed you travel about 48 metres in the air. On a 33-metre gap that leaves roughly a quarter of a second to take off.
 3. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
 
-The bundled Chakra Petch Bold Italic font is distributed under the SIL Open Font License in assets/OFL.txt. For a deterministic 20-second render, run the release binary with `--reel` from the project root. It writes 960x540 bottom-up RGB24 frames at 30 fps to stdout and mono 48 kHz float samples to target/motor.f32.
-
 ## Instruments and trails
 
 Each view has a DreamRider-style gauge. The red sweep spans 0–360 km/h. The digits show speed along the road surface, even upside down. During a jump the gauge uses the launch plane so falling cannot inflate the reading. Four yellow blocks show boost charge. While on the road above 126 km/h without boost, charge returns at 0.16 cells per second. Follow the direction of a bend closely to recover 0.63 cells per second. Respawning preserves your remaining charge. The digit font in assets/Segment14.ttf comes from DreamRider's Data/Textures/NormalFont.ttf.
 
 Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired by Swoop, the white wingtip streaks respond to sideways velocity in the car's coordinate system and banking. A turn loads one wing more than the other. Each point remembers the conditions when emitted. Every car uses the same exhaust effects in every view. Trails last up to 1.35 seconds. Overdrive leaves a gold streak that fades in place as fresh exhaust returns to the team colour.
-
 
 ## Vehicle rendering
 
@@ -48,4 +43,27 @@ The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base co
 1. Choose Inspect on the Fastback selection screen. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. In a race, C switches between the chase camera and cockpit. H toggles the headlights. The camera and lights are shared in split screen.
 3. See [asset build instructions](art/README.md) for the editable Blender master and runtime export. For studio renders run `blender -b art/Fastback.blend -P art/studio.py -- match bow front inside radio`. The outputs go to `target/studio/`.
-4. Additional preview flags include `--map`, `--cars`, `--controls`, `--garage`, `--front`, `--interior`, `--console` and `--driver`. Use `--lineup` to preview the map turntable and four-car picker or `--tour` for a silent 20-second inspection video stream in the same frame format as `--reel`.
+
+## Development
+
+1. [Race physics](src/race.rs) runs at 120 Hz. [Track compilation](src/track.rs) supplies a shared centreline and local coordinate frames for the simulation and renderer. [The map turntable](src/render/turntable.rs) draws the same road sections at miniature scale.
+2. [The main loop](src/main.rs) handles session transitions. [Controls](src/pads.rs) combine keyboard and SDL controller input. [Screen layout](src/render/screen.rs) assigns viewports and draws the race HUD.
+3. Keep the [chassis list](src/race.rs) and [model assets](src/render/vehicle.rs) in the same order. The renderer uses packed PNG textures. [Approved concepts](concepts/README.md) link to the model sources and build notes.
+4. Check changes with `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `python3 art/verify.py`.
+
+### Offscreen previews
+
+With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy cargo run --release -- --split` from the repository root. [Capture options](src/capture.rs) are separate from the interactive game loop.
+
+| Output | Options |
+| --- | --- |
+| Menus | `--menu`, `--controls`, `--map`, `--vertigo`, `--orbital`, `--switchback`, `--barriers` |
+| Vehicle picker and inspection | `--cars`, `--cars2`, `--cars3`, `--cars4`, `--garage`, `--front`, `--interior`, `--console` |
+| Race | `--solo`, `--split`, `--three`, `--four`, `--gap`, `--obstacle`, `--driver`, `--loop`, `--inverted`, `--climb` |
+| Staged finishes | `--waiting`, `--results` |
+| Silent video | `--lineup`, `--tour` |
+| Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel` |
+
+Stills overwrite `target/preview.ppm`. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz mono float samples to `target/motor.f32`. Treat `target/` as disposable build output.
+
+The bundled Chakra Petch Bold Italic font uses the [SIL Open Font License](assets/OFL.txt).
