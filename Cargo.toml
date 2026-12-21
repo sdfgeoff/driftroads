@@ -1,0 +1,11 @@
+[package]
+name="driftroads3d"
+version="0.1.0"
+edition="2021"
+
+[dependencies]
+glam="0.30"
+glow="0.16"
+bytemuck="1"
+fontdue="0.9"
+sdl2="0.38"
