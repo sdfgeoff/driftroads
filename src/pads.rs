@@ -33,6 +33,7 @@ impl Pads {
                 k.steer = stick.signum() * ((stick.abs() - 0.16) / 0.84).powf(1.4);
             }
             k.jump |= p.button(B::A);
+            k.overdrive |= p.button(B::X);
             k.brake |= p.axis(Axis::TriggerLeft) > 9000;
             k.gas |= p.axis(Axis::TriggerRight) > 9000;
         }

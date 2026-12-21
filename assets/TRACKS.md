@@ -33,13 +33,14 @@ The list starts at the origin facing +Z. Each road piece begins at the previous 
 Objects leave the next road connection unchanged. Split a straight into two pieces to place an object partway along it.
 
 1. `{"Barrier": -4}` places a collidable obstacle four metres left of centre.
-2. `{"Scenery": "Skyline"}` generates the city for the entire course. Use it once. Portal, Halo and Beacon attach to the current connection.
-3. `{"Place": {"prop": "Beacon", "offset": [-15,-1,0], "roll": 12}}` moves a local prop and rotates it around the forward axis in degrees. Offset and roll default to zero.
+2. `{"Slalom": {"offset": -4, "count": 5, "spacing": 56, "ahead": 12}}` places five barriers on alternating sides, starting 12 metres ahead. The optional `ahead` defaults to zero. The barriers follow upcoming pieces, including banked turns. Keep the sequence on solid road.
+3. `{"Scenery": "Skyline"}` generates the city for the entire course. Use it once. Portal, Halo and Beacon attach to the current connection.
+4. `{"Place": {"prop": "Beacon", "offset": [-15,-1,0], "roll": 12}}` moves a local prop and rotates it around the forward axis in degrees. Offset and roll default to zero.
 
 Run `cargo test` after editing. The simulations check AI races and four-car finishes. Several regression tests use specific sections of the shipped courses, so review those fixtures if you change their layouts.
 
 ## Pacing
 
-1. Pick a speed for each section. The Fastback cruises at 60 m/s and boosts to 88 m/s. Barricade groups hazards 96–110 metres apart, about 1.6–1.8 seconds at cruise or 1.1–1.25 seconds at full boost. Longer turns separate the groups.
+1. Pick a speed for each section. The Fastback cruises at 60 m/s, reaches 76 m/s under throttle and 98 m/s in overdrive. Barricade spaces slalom gates 52–56 metres apart, about 0.68–0.74 seconds under throttle or 0.53–0.57 seconds in overdrive. Longer turns separate the groups.
 2. On a straight, level jump, subtract gap length divided by forward speed from the roughly 0.8-second flight time to estimate the takeoff window. Afterburn uses 30–34 metre gaps. Its centreline windows at cruise are 0.2–0.3 seconds. Boost widens the window, but carries you farther into the next turn.
 3. Keep enough road visible on approach to pick a line. A takeoff window measures the time a jump can succeed, not the time the player has to notice the obstacle. Test approaches from both sides, especially around crests. The automated timing tests cover straight centreline runs.

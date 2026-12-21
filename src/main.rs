@@ -19,10 +19,15 @@ const BINDINGS: [[S; 5]; 4] = [
     [S::J, S::L, S::I, S::K, S::U],
     [S::Kp4, S::Kp6, S::Kp8, S::Kp5, S::Kp0],
 ];
-fn grid(players: usize) -> Vec<Car> {
+const OVERDRIVE: [S; 4] = [S::LShift, S::RCtrl, S::O, S::KpEnter];
+fn grid(players: usize, models: [usize; 4]) -> Vec<Car> {
     let count = players.max(2);
     (0..count)
-        .map(|i| Car::new((i as f32 - (count - 1) as f32 * 0.5) * 3.6))
+        .map(|i| {
+            let mut car = Car::new((i as f32 - (count - 1) as f32 * 0.5) * 3.6);
+            car.chassis = &CHASSIS[models[i]];
+            car
+        })
         .collect()
 }
 fn race_click(
@@ -59,7 +64,8 @@ fn race_click(
     Some(keys[(u / 140.) as usize])
 }
 fn main() -> Result<(), String> {
-    let tour = std::env::args().any(|a| a == "--tour");
+    let lineup = std::env::args().any(|a| a == "--lineup");
+    let tour = lineup || std::env::args().any(|a| a == "--tour");
     let demo = std::env::args().find_map(|a| match a.as_str() {
         "--orbit-reel" => Some("ORBITAL"),
         "--vertigo-reel" => Some("VERTIGO"),
@@ -112,7 +118,7 @@ fn main() -> Result<(), String> {
     let mut muted = false;
     let mut pads = pads::Pads::new(&sdl);
     let mut events = sdl.event_pump()?;
-    let mut cars = grid(4);
+    let mut cars = grid(4, [0; 4]);
     let mut level = 0;
     let mut players = 1;
     let mut menu = true;
@@ -163,7 +169,11 @@ fn main() -> Result<(), String> {
             _ => 1,
         };
         if players >= 3 {
-            r.rig.model = [0, 1, 2, 4];
+            r.rig.model = if name == "--cars4" {
+                [1, 2, 3, 4]
+            } else {
+                [0, 1, 2, 4]
+            };
             r.rig.paint = [0; 4];
         }
         menu = !matches!(
@@ -191,7 +201,7 @@ fn main() -> Result<(), String> {
         r.rig.select_map(level);
         time = 2.;
         if !menu {
-            cars = grid(players);
+            cars = grid(players, r.rig.model);
             let start = match name {
                 "--gap" => 479.,
                 "--loop" => 50.,
@@ -224,7 +234,13 @@ fn main() -> Result<(), String> {
         }
     }
     if reel {
-        cars = grid(1);
+        if lineup {
+            players = 4;
+            level = TRACKS.iter().position(|t| t.name == "VERTIGO").unwrap();
+            r.rig.model = [1, 2, 3, 4];
+            r.rig.paint = [0; 4];
+        }
+        cars = grid(players, r.rig.model);
         if let Some(name) = demo {
             level = TRACKS.iter().position(|t| t.name == name).unwrap();
         }
@@ -242,7 +258,7 @@ fn main() -> Result<(), String> {
                         r.rig.start();
                         menu = false;
                         paused = false;
-                        cars = grid(players);
+                        cars = grid(players, r.rig.model);
                         steering = [0.; 4];
                         time = -3.;
                         finished = false;
@@ -275,7 +291,7 @@ fn main() -> Result<(), String> {
                 K::Escape => {
                     r.rig.start();
                     menu = true;
-                    cars = grid(4);
+                    cars = grid(4, [0; 4]);
                     steering = [0.; 4];
                 }
                 K::H => r.rig.toggle_lights(),
@@ -285,7 +301,7 @@ fn main() -> Result<(), String> {
                 K::P if !menu && !finished => paused = !paused,
                 K::N if !menu && finished => {
                     level = (level + 1) % TRACKS.len();
-                    cars = grid(players);
+                    cars = grid(players, r.rig.model);
                     steering = [0.; 4];
                     time = -3.;
                     finished = false;
@@ -294,7 +310,7 @@ fn main() -> Result<(), String> {
                     r.rig.start();
                     menu = false;
                     paused = false;
-                    cars = grid(players);
+                    cars = grid(players, r.rig.model);
                     steering = [0.; 4];
                     time = -3.;
                     finished = false;
@@ -308,7 +324,8 @@ fn main() -> Result<(), String> {
         last = now;
         let state = events.keyboard_state();
         let down = |k| state.is_scancode_pressed(k);
-        let input = |l, right, g, b, j| Input {
+        let input = |l, right, g, b, j, o| Input {
+            overdrive: down(o),
             steer: down(right) as i32 as f32 - down(l) as i32 as f32,
             gas: down(g),
             brake: down(b),
@@ -316,14 +333,20 @@ fn main() -> Result<(), String> {
         };
         if tour {
             acc = 0.;
-            r.rig.tour(frame);
+            if lineup {
+                r.rig.page = if frame < 330 { Page::Map } else { Page::Cars };
+                r.rig.select_map(level);
+                r.rig.advance(1. / 30.);
+            } else {
+                r.rig.tour(frame);
+            }
         } else if reel {
             acc = 0.;
             for _ in 0..4 {
                 let c = &cars[0];
                 let mut k = c.pilot(t, -2.2);
                 if demo.is_none() {
-                    k.gas = time < 1.6 || c.distance > 270.;
+                    k.overdrive = time < 1.6 || c.distance > 270.;
                     k.brake = (1.76..2.38).contains(&time);
                     if (1.6..1.76).contains(&time) {
                         k.steer = -0.87;
@@ -355,7 +378,16 @@ fn main() -> Result<(), String> {
                     }
                     for i in 0..players {
                         let [l, r, g, b, j] = BINDINGS[i];
-                        controls[i] = input(l, r, g, b, j);
+                        controls[i] = input(l, r, g, b, j, OVERDRIVE[i]);
+                        if players == 1 {
+                            controls[i].steer +=
+                                down(S::Right) as i32 as f32 - down(S::Left) as i32 as f32;
+                            controls[i].steer = controls[i].steer.clamp(-1., 1.);
+                            controls[i].gas |= down(S::Up);
+                            controls[i].brake |= down(S::Down);
+                            controls[i].jump |= down(S::RShift);
+                            controls[i].overdrive |= down(S::RCtrl);
+                        }
                         let direction = controls[i].steer;
                         steering[i] = if direction == 0. {
                             0.
@@ -456,7 +488,7 @@ fn main() -> Result<(), String> {
                     r.rect(
                         width * 0.5 - 80.,
                         116.,
-                        160. * (c.boost / 1.15),
+                        160. * (c.boost / c.chassis.duration),
                         3.,
                         0xffc145,
                     );

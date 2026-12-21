@@ -7,6 +7,7 @@ use glam::Quat;
 pub struct Input {
     pub steer: f32,
     pub gas: bool,
+    pub overdrive: bool,
     pub brake: bool,
     pub jump: bool,
 }
@@ -32,21 +33,65 @@ pub struct Chassis {
 
     pub acceleration: f32,
     pub cruise: f32,
-    pub boost_speed: f32,
+    pub throttle_speed: f32,
+    pub multiplier: f32,
+    pub duration: f32,
     pub grip: f32,
 }
-pub static FASTBACK: Chassis = Chassis {
+pub const FASTBACK: Chassis = Chassis {
     name: "Fastback Tuner",
     turn_rate: 2.0,
 
     acceleration: 48.,
     cruise: 60.,
-    boost_speed: 88.,
+    throttle_speed: 76.,
+    multiplier: 1.29,
+    duration: 1.15,
     grip: 10.,
 };
+pub static CHASSIS: [Chassis; 5] = [
+    FASTBACK,
+    Chassis {
+        name: "Longbow",
+        throttle_speed: 83.,
+        grip: 7.5,
+        multiplier: 1.18,
+        duration: 1.45,
+        ..FASTBACK
+    },
+    Chassis {
+        name: "Crossfire",
+        throttle_speed: 72.,
+        grip: 14.,
+        multiplier: 1.38,
+        duration: 0.95,
+        ..FASTBACK
+    },
+    Chassis {
+        name: "Revenant",
+        throttle_speed: 80.,
+        grip: 9.,
+        multiplier: 1.24,
+        duration: 1.05,
+        ..FASTBACK
+    },
+    Chassis {
+        name: "Sundowner",
+        throttle_speed: 74.,
+        grip: 11.,
+        multiplier: 1.25,
+        duration: 1.65,
+        ..FASTBACK
+    },
+];
+impl Chassis {
+    pub fn boost_speed(&self) -> f32 {
+        self.throttle_speed * self.multiplier
+    }
+}
 impl Default for &'static Chassis {
     fn default() -> Self {
-        &FASTBACK
+        &CHASSIS[0]
     }
 }
 
@@ -112,7 +157,7 @@ impl Car {
         if self.boost <= 0. {
             return Vec3::ZERO;
         }
-        let t = 1.15 - self.boost;
+        let t = self.chassis.duration - self.boost;
         let envelope = (-7.5 * t).exp();
         vec3(
             (t * 104.).sin() * 0.104,
@@ -138,6 +183,8 @@ impl Car {
             0.22
         } else if self.boost > 0. {
             1.
+        } else if k.gas {
+            0.84
         } else if self.speed() < 180. {
             0.72
         } else {
@@ -172,20 +219,48 @@ impl Car {
         let s = self.distance;
         let speed = self.v.dot(self.road.forward());
         let look = 7. + speed.max(0.) * 0.20;
+        // Set up a pass on the open side before committing to a bend.
+        let lane = if let Some(&(_, x)) = t
+            .blocks
+            .iter()
+            .find(|&&(at, x)| x.abs() >= 3. && (-2. ..60.).contains(&(at - s)))
+        {
+            -x.signum() * 4.1
+        } else {
+            lane
+        };
         let target = self.road.rot.conjugate() * (t.at(s + look).point(lane, 0.) - self.p);
         let angle = target.x.atan2(target.z);
         let error = angle - self.yaw;
+        // Look ahead through the braking distance. A vertical loop needs
+        // surface adhesion but very little steering.
+        let bend = |ahead| {
+            let f = t.at(s + ahead);
+            f.right().dot(t.at(s + ahead + 12.).forward()).abs()
+        };
+        let corner = bend(0.).max(bend(18.)).max(bend(36.));
+        let weaving = t
+            .blocks
+            .iter()
+            .any(|&(at, x)| x.abs() >= 3. && (0. ..105.).contains(&(at - s)));
+        let braking = (corner > 0.21 || weaving) && speed > 62.;
         Input {
             steer: (error.sin() * 6.).clamp(-1., 1.),
             jump: t.gaps.iter().any(|&(a, _)| (0.0..11.0).contains(&(a - s)))
-                || t.blocks.iter().any(|&(a, _)| (0.0..18.).contains(&(a - s))),
-            gas: self.boost == 0.
+                || t.blocks
+                    .iter()
+                    .any(|&(a, x)| x.abs() < 3. && (0.0..21.).contains(&(a - s))),
+            gas: !weaving && corner < 0.18,
+            overdrive: !weaving
+                && corner < 0.14
+                && bend(58.) < 0.14
+                && self.boost == 0.
                 && self.charge >= 1.
                 && !self.air
                 && angle.abs() < 0.14
                 && speed > 48.
                 && !self.boost_held,
-            brake: false,
+            brake: braking,
         }
     }
     fn step(&mut self, t: &Track, k: Input) {
@@ -212,7 +287,7 @@ impl Car {
                 self.elapsed = elapsed;
                 self.falls = falls;
                 self.charge = charge;
-                self.boost_held = k.gas;
+                self.boost_held = k.overdrive;
             }
             return;
         }
@@ -223,7 +298,7 @@ impl Car {
         if self.braking {
             self.boost = 0.;
         }
-        if k.gas
+        if k.overdrive
             && !self.boost_held
             && !k.brake
             && !self.air
@@ -231,9 +306,9 @@ impl Car {
             && self.charge >= 1.
         {
             self.charge -= 1.;
-            self.boost = 1.15;
+            self.boost = self.chassis.duration;
         }
-        self.boost_held = k.gas;
+        self.boost_held = k.overdrive;
         if !self.air && self.boost == 0. && self.v.dot(self.road.forward()) > 35. {
             let aligned = self.v.normalize().dot(self.road.forward()) > 0.984;
             let turning = self.road.forward().dot(t.at(self.distance + 12.).forward()) < 0.9998;
@@ -263,7 +338,9 @@ impl Car {
             let speed = if k.brake {
                 24.
             } else if self.boost > 0. {
-                self.chassis.boost_speed
+                self.chassis.boost_speed()
+            } else if k.gas {
+                self.chassis.throttle_speed
             } else {
                 self.chassis.cruise
             };
@@ -273,7 +350,7 @@ impl Car {
             let magnitude = local.x.hypot(local.z);
             let next = magnitude
                 + (speed - magnitude).clamp(
-                    -46. * DT,
+                    if k.brake { -84. } else { -46. } * DT,
                     if self.boost > 0. {
                         102.
                     } else {
@@ -324,7 +401,7 @@ impl Car {
             } else {
                 if self.air {
                     if self.timed {
-                        self.boost = 1.15;
+                        self.boost = self.chassis.duration;
                     }
                     self.timed = false;
                     self.grip = 0.;
@@ -431,22 +508,30 @@ mod tests {
     use super::*;
     #[test]
     fn courses() {
+        let mut failures = vec![];
         for t in TRACKS.iter() {
-            let mut c = Car::new(2.);
-            for _ in 0..12000 {
-                c.step(t, c.ai(t));
-                if c.distance >= t.end() {
-                    break;
+            for chassis in &CHASSIS {
+                let mut c = Car::new(2.);
+                c.chassis = chassis;
+                for _ in 0..12000 {
+                    let prior = c.falls;
+                    c.step(t, c.ai(t));
+                    if c.falls != prior {
+                        failures.push((
+                            t.name.as_str(),
+                            chassis.name,
+                            c.distance,
+                            c.road.local(c.p).x,
+                        ));
+                    }
+                    if c.distance >= t.end() {
+                        break;
+                    }
                 }
+                assert!(c.distance >= t.end(), "{} {}", t.name, chassis.name);
             }
-            assert!(
-                c.distance >= t.end() && c.falls == 0,
-                "{} {} {}",
-                t.name,
-                c.p.z,
-                c.falls
-            );
         }
+        assert!(failures.is_empty(), "{failures:?}");
     }
     #[test]
     fn flight() {
@@ -538,7 +623,7 @@ fn exhaust_preserves_throttle_history() {
         car.step(
             &TRACKS[0],
             Input {
-                gas: true,
+                overdrive: true,
                 ..Default::default()
             },
         );
@@ -593,7 +678,7 @@ fn wing_trails_mirror_through_turns() {
 fn boost_requires_a_fresh_press_and_cannot_be_spent_in_flight() {
     let mut car = Car::new(0.);
     let press = Input {
-        gas: true,
+        overdrive: true,
         ..Default::default()
     };
     for _ in 0..115 {
@@ -623,7 +708,7 @@ fn boost_requires_a_fresh_press_and_cannot_be_spent_in_flight() {
 fn empty_cells_and_brakes_limit_boost() {
     let mut c = Car::new(0.);
     let key = Input {
-        gas: true,
+        overdrive: true,
         ..Default::default()
     };
     c.charge = 0.;
@@ -669,7 +754,7 @@ fn shake_is_a_short_impulse_and_engine_trail_spans_a_second() {
     car.step(
         &TRACKS[0],
         Input {
-            gas: true,
+            overdrive: true,
             ..Default::default()
         },
     );
@@ -707,7 +792,7 @@ fn release_keeps_heading_and_traction_aligns_velocity() {
 #[test]
 fn four_finish_times_are_locked_and_sorted() {
     let t = &TRACKS[0];
-    let mut cars = crate::grid(4);
+    let mut cars = crate::grid(4, [0; 4]);
     for (c, d) in cars.iter_mut().zip([0.43, 0.13, 3., 6.]) {
         c.place(t, t.end() - d, c.p.x);
         c.v.z = 60.;
@@ -745,7 +830,7 @@ fn barriers_can_be_jumped_or_avoided() {
 #[test]
 fn four_cars_complete_every_track() {
     for t in TRACKS.iter() {
-        let mut cars = crate::grid(4);
+        let mut cars = crate::grid(4, [0; 4]);
         for _ in 0..18000 {
             let inputs = std::array::from_fn::<_, 4, _>(|i| cars[i].ai(t));
             tick(&mut cars, t, inputs);
@@ -843,17 +928,82 @@ fn afterburn_takeoff_windows_at_cruise() {
 }
 
 #[test]
-fn barricade_sequences_allow_one_to_two_seconds_per_obstacle() {
+fn barricade_slaloms_require_subsecond_choices_at_full_throttle() {
     let t = TRACKS.iter().find(|t| t.name == "BARRICADE").unwrap();
     let mut obstacles: Vec<_> = t.gaps.iter().chain(&t.blocks).map(|&(s, _)| s).collect();
     obstacles.sort_by(f32::total_cmp);
     let mut pairs = 0;
     for pair in obstacles.windows(2) {
         let spacing = pair[1] - pair[0];
-        assert!(spacing >= FASTBACK.boost_speed);
-        if spacing <= FASTBACK.cruise * 2. {
+        if spacing < FASTBACK.throttle_speed {
             pairs += 1;
         }
     }
-    assert!(pairs >= 5);
+    assert!(pairs >= 11);
+}
+
+#[test]
+fn selected_chassis_controls_speed_and_overdrive_through_respawn() {
+    let t = &TRACKS[0];
+    for (model, chassis) in CHASSIS.iter().enumerate() {
+        let mut cars = crate::grid(1, [model, 0, 0, 0]);
+        let c = &mut cars[0];
+        let gas = Input {
+            gas: true,
+            ..Input::default()
+        };
+        for _ in 0..160 {
+            c.step(t, Input::default());
+        }
+        assert!((c.speed() / 3.6 - chassis.cruise).abs() < 0.01);
+        for _ in 0..66 {
+            c.step(t, gas);
+        }
+        assert!((c.speed() / 3.6 - chassis.throttle_speed).abs() < 0.01);
+        assert_eq!(c.charge, 4.);
+        c.step(
+            t,
+            Input {
+                overdrive: true,
+                ..gas
+            },
+        );
+        assert_eq!(c.boost, chassis.duration);
+        for _ in 0..40 {
+            c.step(t, gas);
+        }
+        assert!((c.speed() / 3.6 - chassis.throttle_speed * chassis.multiplier).abs() < 0.01);
+        c.place(t, 0., 0.);
+        for _ in 0..120 {
+            c.step(t, Input { brake: true, ..gas });
+        }
+        assert!((c.speed() / 3.6 - 24.).abs() < 0.01);
+        assert_eq!(c.boost, 0.);
+        c.fall(10.);
+        for _ in 0..200 {
+            c.step(t, Input::default());
+        }
+        assert_eq!(c.chassis.name, chassis.name);
+    }
+}
+
+#[test]
+fn tight_courses_reward_lifting_off() {
+    for t in TRACKS
+        .iter()
+        .filter(|t| matches!(t.name.as_str(), "KNIFE EDGE" | "SWITCHBACK"))
+    {
+        let mut c = Car::new(2.);
+        for _ in 0..6000 {
+            let mut k = c.ai(t);
+            k.gas = true;
+            k.overdrive = c.boost == 0.;
+            k.brake = false;
+            c.step(t, k);
+            if c.distance >= t.end() || c.wait > 0. {
+                break;
+            }
+        }
+        assert!(c.falls > 0, "{} was cleared at continuous throttle", t.name);
+    }
 }

@@ -34,6 +34,13 @@ enum Asset {
     },
     Gap(f32),
     Barrier(f32),
+    Slalom {
+        #[serde(default)]
+        ahead: f32,
+        offset: f32,
+        count: usize,
+        spacing: f32,
+    },
     Scenery(Prop),
     Place {
         prop: Prop,
@@ -117,6 +124,20 @@ impl Track {
             let (s, start) = *t.samples.last().unwrap();
             match piece {
                 Asset::Barrier(x) => t.blocks.push((s, x)),
+                Asset::Slalom {
+                    ahead,
+                    offset,
+                    count,
+                    spacing,
+                } => {
+                    assert!(spacing > 0. && count > 0 && offset.abs() + 4. <= t.width);
+                    for i in 0..count {
+                        t.blocks.push((
+                            s + ahead + i as f32 * spacing,
+                            if i % 2 == 0 { offset } else { -offset },
+                        ));
+                    }
+                }
                 Asset::Scenery(prop) => t.props.push((start, prop)),
                 Asset::Place { prop, offset, roll } => {
                     assert!(
@@ -213,6 +234,11 @@ impl Track {
             }
         }
         assert!(t.end() > 0.);
+        t.blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(t
+            .blocks
+            .iter()
+            .all(|&(at, _)| at < t.end() && t.gap(at).is_none()));
         // Include exact asset boundaries, even for fractional distances.
         let mut cuts: Vec<_> = (-48..=t.end().ceil() as i32 + 42)
             .map(|i| i as f32)

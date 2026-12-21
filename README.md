@@ -2,17 +2,19 @@
 
 Native arcade hover racing with Rust, glow, glam and SDL2. Requires Cargo, SDL2 development libraries and OpenGL 3.3 core. Run `cargo run --release`.
 
-Choose single-player against the CPU or two to four local players. Pick a course from the large route preview. All drivers can select their cars and colours together with the controls below or click in their own panel. The last Ready starts the countdown. Changing a choice clears that player's ready state. Escape or right-click goes back.
+Choose single-player against the CPU or two to four local players. Pick a course from the rotating 3D preview. All drivers can select their cars and colours together with the controls below or click in their own panel. The last Ready starts the countdown. Changing a choice clears that player's ready state. Escape or right-click goes back.
 
-| Player | Steer / choose car | Boost / next colour | Brake / previous colour | Jump / ready |
-| --- | --- | --- | --- | --- |
-| 1 | A / D | W | S | Space |
-| 2 | Left / Right | Up | Down | Right Shift |
-| 3 | J / L | I | K | U |
-| 4 | Numpad 4 / 6 | Numpad 8 | Numpad 5 | Numpad 0 |
+| Player | Steer / choose car | Throttle / next colour | Brake / previous colour | Jump / ready | Overdrive |
+| --- | --- | --- | --- | --- | --- |
+| 1 | A / D | W | S | Space | Left Shift |
+| 2 | Left / Right | Up | Down | Right Shift | Right Ctrl |
+| 3 | J / L | I | K | U | O |
+| 4 | Numpad 4 / 6 | Numpad 8 | Numpad 5 | Numpad 0 | Numpad Enter |
 
-1. SDL gamepads fill seats from the last player backwards. With one pad and two players, player 2 gets the pad. Use the D-pad to select, A to confirm or jump, left stick to steer, right trigger to boost, left trigger to brake and Start to pause. The keyboard remains active.
-2. The Fastback has a detailed interior and working instruments. Longbow, Crossfire, Revenant and Sundowner use the approved [static placeholders](assets/placeholders/README.md) and share the Fastback handling. Inspect and cockpit view are available on the Fastback.
+Single-player races accept either of the first two layouts.
+
+1. SDL gamepads fill seats from the last player backwards. With one pad and two players, player 2 gets the pad. Use the D-pad to select, A to confirm or jump, left stick to steer, right trigger for throttle, X for overdrive, left trigger to brake and Start to pause. The keyboard remains active.
+2. The Fastback has a detailed interior and working instruments. Longbow, Crossfire, Revenant and Sundowner have [exterior blockouts](assets/placeholders/README.md) and individual handling. Inspect and cockpit view are available on the Fastback.
 3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
 4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
 
@@ -26,8 +28,8 @@ The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves,
 
 ## Speed and jump timing
 
-1. Tap to make small steering corrections. Hold to reach full steering lock. The straight-line cruise speed is 216 km/h. Tap boost on the road to spend one of four charges for 1.15 seconds of boost. Release and tap again after the burst ends. Braking cancels the burst and raises the rear wing.
-2. Jump during the final eight metres before a gap and land safely to earn 1.15 seconds of overdrive, reaching up to 317 km/h. At cruising speed you travel about 48 metres in the air. On a 33-metre gap that leaves roughly a quarter of a second to take off.
+1. Tap to make small steering corrections. Hold to reach full steering lock. Cars cruise at 216 km/h. Hold throttle to reach the speed shown in the picker. Grip determines how quickly momentum follows the nose. Tap overdrive on the road to spend one of four charges. The multiplier applies to throttle speed and the duration is in seconds. Release and tap again after the burst ends. Braking cancels the burst and slows the car to 86 km/h.
+2. Jump during the final eight metres before a gap and land safely to earn a full burst of overdrive. At cruising speed you travel about 48 metres in the air. On a 33-metre gap that leaves roughly a quarter of a second to take off.
 3. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
 
 The bundled Chakra Petch Bold Italic font is distributed under the SIL Open Font License in assets/OFL.txt. For a deterministic 20-second render, run the release binary with `--reel` from the project root. It writes 960x540 bottom-up RGB24 frames at 30 fps to stdout and mono 48 kHz float samples to target/motor.f32.
@@ -46,4 +48,4 @@ The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base co
 1. Choose Inspect on the Fastback selection screen. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. In a race, C switches between the chase camera and cockpit. H toggles the headlights. The camera and lights are shared in split screen.
 3. See [asset build instructions](art/README.md) for the editable Blender master and runtime export. For studio renders run `blender -b art/Fastback.blend -P art/studio.py -- match bow front inside radio`. The outputs go to `target/studio/`.
-4. Additional preview flags include `--map`, `--cars`, `--controls`, `--garage`, `--front`, `--interior`, `--console` and `--driver`. Use `--tour` for a silent 20-second inspection video stream in the same frame format as `--reel`.
+4. Additional preview flags include `--map`, `--cars`, `--controls`, `--garage`, `--front`, `--interior`, `--console` and `--driver`. Use `--lineup` to preview the map turntable and four-car picker or `--tour` for a silent 20-second inspection video stream in the same frame format as `--reel`.
