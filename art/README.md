@@ -8,7 +8,7 @@ Each Blender file contains an editable vehicle, packed textures and a studio. Th
 | [Longbow](Longbow.blend) | 49,589 | 7,092 | Induction vents, six rear claws, copper vanes |
 | [Crossfire](Crossfire.blend) | 50,522 | 6,977 | Box wing, strakes, packed checker mask |
 | [Revenant](Revenant.blend) | 42,051 | 7,090 | Crescent quarters, rear light pipes, four central outlets |
-| [Sundowner](Sundowner.blend) | 49,657 | 7,813 | Hoop spoiler, wraparound lamp, oval exhausts |
+| [Sundowner](Sundowner.blend) | 50,982 | 7,658 | Hoop spoiler, wraparound lamp, oval exhausts |
 
 Use the [approved sheets](../concepts/README.md) for styling. Construction references include the [Mustang tail panel](https://classiccardb.com/uploads/postfotos/1969-ford-mustang-mach-1-53568-miles-candyapple-red-fastback-351-cubic-inch-v8-m-5.jpg), [F40 wing supports](https://topclassiccarsforsale.com/uploads/photoalbum/1992-ferrari-f40-redred-usa-spec-only-193-miles-collector-showroom-kept-7.jpg), [XJ220 intake](https://img.cdn.dragon2000.net/C2587/U2429/IMG_70021-large.jpg) and [NSX tail and spoiler](https://upload.wikimedia.org/wikipedia/commons/b/bf/1991_Acura_NSX%2C_rear_right_%28Huntington%29.jpg).
 

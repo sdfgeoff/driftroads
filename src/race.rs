@@ -82,7 +82,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Sundowner",
-        footprint: [1.20, 2.62, 2.47],
+        footprint: [1.20, 2.60, 2.53],
         throttle_speed: 74.,
         grip: 11.,
         multiplier: 1.25,

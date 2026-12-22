@@ -47,8 +47,8 @@ pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
         lods: &[(24., include_bytes!("../../assets/sundowner-lod.glb"))],
         glb: include_bytes!("../../assets/sundowner.glb"),
         paint: 0x2977bc,
-        engine: vec3(0.7, -0.198, -2.61),
-        tip: vec3(1.018, 0.482, -2.414),
+        engine: vec3(0.602, -0.192, -2.59),
+        tip: vec3(0.97, 0.482, -2.43),
     },
 ];
 pub(super) const EYE: Vec3 = vec3(-0.43, 0.56, -0.095);
