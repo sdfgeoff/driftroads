@@ -44,7 +44,7 @@ The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base co
 
 1. Choose Inspect on the Fastback selection screen. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. In a race, C switches between the chase camera and cockpit. H toggles the headlights. The camera and lights are shared in split screen.
-3. See [asset build instructions](art/README.md) for the editable Blender master and runtime export. For studio renders run `blender -b art/Fastback.blend -P art/studio.py -- match bow front inside radio`. The outputs go to `target/studio/`.
+3. Open [Fastback.blend](art/Fastback.blend) to edit the car or render the built-in studio views. The [artist notes](art/README.md) list the camera frames and material controls.
 
 ## Development
 
