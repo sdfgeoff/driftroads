@@ -298,7 +298,7 @@ def strip(path, width, mat):
 for side, x in [("L", -0.608), ("R", -0.252)]:
     pivot["Needle." + side] = xyz(x, 0.384, 0.529)
     poses["Needle." + side] = (Z, -114)
-pivot["Wing"] = xyz(0, 0.616, -2.34)
+pivot["Wing"] = xyz(0, 0.613, -2.23)
 poses["Wing"] = (X, 19)
 
 
@@ -456,34 +456,41 @@ def body_range(a, b, count, door=False):
             # edge loops. The inner vanes sit on a shallow inclined plane.
             def cut(t):
                 u = clamp((t - 0.711) / 0.189)
-                return (-1.067 - 0.412 * u + 0.088 * ramp(0.20, 0, u), -0.752 + 0.176 * u)
+                return (-1.145 - 0.355 * u + 0.139 * ramp(0.45, 0, u**0.5), -0.752 + 0.166 * u)
 
             def arch(t, offset=0.0):
-                z = cut(t)[0] - offset
-                lift = 0.036 * ramp(0.64, 0.71, t) * ramp(0.9, 0.85, t)
-                return side(z, t) + s * X * lift * ramp(min(0.41, cut(t)[0] - a), 0.023, offset)
+                root = cut(t)[0]
+                lift = 0.048 * ramp(0.64, 0.75, t) * ramp(0.90, 0.864, t)
+                # Roll the final 35 mm back into the opening.
+                lift *= ramp(min(0.39, root - a), 0.05, offset)
+                lift -= 0.010 * ramp(0.025, 0, offset) * ramp(0.67, 0.711, t) * ramp(0.90, 0.88, t)
+                return side(root - offset, t) + s * X * lift
 
-            # Skin above the slot, across to the door.
-            ts = [0.64, 0.673, 0.692, 0.711, 0.721, 0.742, 0.773, 0.807, 0.84, 0.868, 0.89, 0.90]
+            ts = [
+                0.64,
+                0.666,
+                0.695,
+                0.711,
+                0.712,
+                0.715,
+                0.718,
+                0.728,
+                0.748,
+                0.771,
+                0.798,
+                0.825,
+                0.847,
+                0.868,
+                0.881,
+                0.891,
+                0.90,
+            ]
 
             def outside(t):
-                root = cut(t)[0]
-                distances = sample(root - a, 0, 10 if game else 20)
-                return [arch(t, d) for d in distances]
+                offsets = sample(cut(t)[0] - a, 0.055, 8 if game else 16) + [0.032, 0.015, 0.005, 0]
+                return [arch(t, d) for d in offsets]
 
             grid([outside(t) for t in ts], mat, s * X)
-            # A turned lip leads from the diagonal inlet edge onto the belt.
-            grid(
-                [
-                    [
-                        arch(t, d) + s * X * lift
-                        for d, lift in [(0.06, 0.002), (0.019, 0.011), (0.0, 0.002)]
-                    ]
-                    for t in ts[2:]
-                ],
-                mid,
-                s * X,
-            )
             grid([[side(z, t) for z in sample(cut(t)[1], b, 6)] for t in ts], mat, s * X)
             grid(
                 [[mix(arch(t), side(cut(t)[1], t), u) for u in sample(0, 1, 5)] for t in ts[:4]],
@@ -496,18 +503,18 @@ def body_range(a, b, count, door=False):
 
             def throat(t, u):
                 v = inlet(t, u)
-                return xyz(s * (1.048 - 0.074 * u), v.y, v.z + 0.009)
+                return xyz(s * (1.122 - 0.137 * u), v.y, v.z + 0.009)
 
             for u in [0, 1]:
                 grid([[inlet(t, u), throat(t, u)] for t in ts[3:]], lip, Z if u == 0 else -Z)
             for t in [0.711, 0.9]:
                 grid([[inlet(t, u), throat(t, u)] for u in sample(0, 1, 8)], lip, Y if t > 0.8 else -Y)
             grid([[throat(t, u) for u in (0, 1)] for t in ts[3:]], black, s * X)
-            for j in range(7):
-                t = 0.725 + 0.025 * j
+            for j in range(10):
+                t = 0.723 + 0.018 * j
                 path = [throat(t, u) + s * X * 0.025 for u in [0, 1]]
                 strip(path, -s * X * 0.032 + Y * 0.008, carbon)
-                strip(path, Y * 0.007, teal if j % 2 == 0 else metal)
+                strip(path, Y * 0.002, teal if j % 2 == 0 else metal)
         else:
             grid([[side(z, t) for t in ts] for z in zs if z >= rear_join], mat, s * X + Y * 0.38)
     if door:
@@ -664,8 +671,8 @@ for s, lab in [(-1, "L"), (1, "R")]:
         (0.068, -0.05),
         (0.124, -0.027),
         (0.147, 0.013),
-        (0.135, 0.056),
-        (0.109, 0.076),
+        (0.135, 0.044),
+        (0.109, 0.065),
         (0.064, 0.072),
         (-0.079, 0.044),
         (-0.136, 0.014),
@@ -674,7 +681,7 @@ for s, lab in [(-1, "L"), (1, "R")]:
 
     def mirror_loop(z, scale, dx=0, dy=0):
         return [
-            xyz(s * (1.117 + dx + x * scale), 0.399 + dy + y * scale, z - 0.20 * x * scale)
+            xyz(s * (1.117 + dx + x * scale), 0.389 + dy + 0.82 * y * scale, z - 0.20 * x * scale)
             for x, y in outline
         ]
 
@@ -740,12 +747,12 @@ for s, lab in [(-1, "L"), (1, "R")]:
             else [
                 (0, 0.259, 0.008, 0.81, upper),
                 (0.29, 0.245, 0.037, 0.920, mid),
-                (0.413, 0.207, 0.033, 0.957, lip),
-                (0.51, 0.182, 0.008, 0.961, gloss),
-                (0.65, -0.039, 0.008, 0.965, gloss),
+                (0.413, 0.207, 0.048, 0.957, mid),
+                (0.51, 0.182, 0.014, 0.961, lip),
+                (0.65, -0.039, 0.014, 0.965, gloss),
                 (0.69, -0.077, 0.068, 1.010, base),
-                (0.73, -0.088, 0.124, 1.045, mid),
-                (0.76, -0.108, 0.125, 1.045, base),
+                (0.73, -0.088, 0.136, 1.063, mid),
+                (0.76, -0.108, 0.135, 1.063, base),
                 (0.80, -0.127, 0.091, 1.034, lip),
                 (0.86, -0.163, 0.043, 1.013, carbon),
                 (0.94, -0.282, 0.036, 0.980, black),
@@ -802,7 +809,7 @@ for s, lab in [(-1, "L"), (1, "R")]:
         # Fair transverse sections without touching either boundary or
         # its first tangent row. Preserve the ridge below the rear lamps.
         net = [wrap(t) for t in loops]
-        for iteration in range(4 if game else 12):
+        for iteration in range(7 if game else 20):
             smooth = [row[:] for row in net]
             for i, t in enumerate(loops[1:-1], 1):
                 if 0.70 <= t <= 0.74:
@@ -829,9 +836,29 @@ for s, lab in [(-1, "L"), (1, "R")]:
             -Y,
         )
     part("Tail")
+    # One continuous inset around the two lamp clusters.
+    surround = [
+        xyz(s * x, y, -2.380 + 0.022 * (x / 0.96) ** 6)
+        for x, y in [
+            (0, 0.187),
+            (0.865, 0.187),
+            (0.925, 0.184),
+            (0.951, 0.173),
+            (0.960, 0.145),
+            (0.960, 0.024),
+            (0.953, -0.006),
+            (0.926, -0.019),
+            (0.829, -0.021),
+            (0.472, -0.018),
+            (0.33, -0.029),
+            (0.19, -0.039),
+            (0, -0.039),
+        ]
+    ]
+    tube(surround, 0.005, metal, 5)
     for j in range(8):
         y = -0.017 + 0.026 * j
-        box(xyz(s * 0.75, y, -2.37), (0.451, 0.005, 0.02), metal, 0.002)
+        box(xyz(s * 0.75, y, -2.37), (0.416, 0.005, 0.02), metal, 0.002)
     for x in [0.618, 0.846]:
         p = xyz(s * x, 0.074, -2.382)
         ring(p, -Z, 0.111, 0, gloss, 32)
@@ -864,6 +891,13 @@ for s, lab in [(-1, "L"), (1, "R")]:
     grid(rows[2:4], carbon)
     grid(rows[3:], gloss)
     poly(rows[-1][:-1], black, -Z)
+    if not game:
+        # Thin polished return around the carbon recess.
+        tube(rows[2][:-1], 0.004, metal, 8, True)
+        for j in range(8):
+            h = -0.28 + j * 0.024
+            end = 0.958 - 0.07 * ((h + 0.196) / 0.12) ** 2
+            strip([xyz(s * x, h, -2.401) for x in (0.805, end)], Y * 0.004, teal)
     for x in [0.521, 0.753]:
         p = xyz(s * x, -0.194, -2.482)
         for a, b, d, h, mat in [
@@ -874,6 +908,10 @@ for s, lab in [(-1, "L"), (1, "R")]:
             (0.080, 0, 0.072, 0.072, black),
         ]:
             ring(p + Z * d, -Z, a, b, mat, 24 * quality, d - h)
+        if not game:
+            for j in range(6):
+                d = 0.015 + j * 0.012
+                ring(p + Z * d, -Z, 0.109, 0.109, teal if j in (3, 5) else metal, 64, 0.003)
         for r, d, burnish in [
             (0.108, 0.061, bronze),
             (0.108, 0.045, mid),
@@ -910,7 +948,7 @@ for s, lab in [(-1, "L"), (1, "R")]:
     # Carbon pedestals rake back from bolted shoes on the rear deck.
     part("Spoiler.Mounts")
     # Align the foot to the deck slope and keep the bearing at the foil pivot.
-    foot = deck(-2.202, 0.439)
+    foot = deck(-2.092, 0.439)
     box(foot + Y * 0.008, (0.147, 0.028, 0.296), metal, 0.011, xyz(0, 0.12, 1))
     box(foot + Y * 0.024, (0.121, 0.026, 0.260), gloss, 0.008, xyz(0, 0.12, 1))
     for t in (-1, 1):
@@ -925,13 +963,13 @@ for s, lab in [(-1, "L"), (1, "R")]:
             (0.051, 0.088),
             (0, 0.105),
         ]
-        a = [p + xyz(0, y, z) for y, z in outline]
+        a = [p + xyz(0, y * 0.93, z) for y, z in outline]
         skin = X * t * 0.015
         poly(a, carbon, -X * t)
         poly([v + skin for v in a], carbon, X * t)
         grid([[v, v + skin] for v in a + [a[0]]], metal, smooth=False)
         for h, z in [(0.032, -0.07), (0.035, 0.054), (0.241, -0.177), (0.24, -0.088)]:
-            bolt = p + skin + xyz(0, h, z)
+            bolt = p + skin + xyz(0, h * 0.93, z)
             ring(bolt, X * t, 0.016, 0, metal, 10)
             ring(bolt + X * t * 0.003, X * t, 0.008, 0, chrome, 8)
     bearing = pivot["Wing"] + X * s * 0.439
@@ -941,32 +979,51 @@ for s, lab in [(-1, "L"), (1, "R")]:
         ring(bearing + X * t * 0.069, X * t, 0.029, 0, metal, 16)
         ring(bearing + X * t * 0.071, X * t, 0.012, 0, chrome, 8)
     part("Wing")
+
+    # Foil and endplates share the local frame of the moving hinge.
+    def wing_point(x, y, z):
+        return pivot["Wing"] + xyz(s * x, y, z)
+
     foil = [
-        (-2.07, 0.61),
-        (-2.116, 0.642),
-        (-2.23, 0.637),
-        (-2.38, 0.664),
-        (-2.38, 0.622),
-        (-2.168, 0.588),
-        (-2.091, 0.592),
+        (0.183, 0.008),
+        (0.167, 0.025),
+        (0.126, 0.032),
+        (0.028, 0.032),
+        (-0.108, 0.047),
+        (-0.148, 0.055),
+        (-0.148, -0.019),
+        (-0.085, -0.013),
+        (0.02, -0.013),
+        (0.115, -0.009),
+        (0.169, -0.002),
     ]
-    grid(
-        [[xyz(s * x, y + 0.023, z - 0.095) for z, y in foil + [foil[0]]] for x in (0, 0.963)],
-        carbon,
-        smooth=False,
-    )
-    vane = [
-        xyz(s * 0.960, y + 0.023, z - 0.095)
-        for y, z in [(0.486, -2.322), (0.482, -2.05), (0.658, -1.989), (0.69, -2.42), (0.656, -2.445)]
+    grid([[wing_point(x, y, z) for z, y in foil + [foil[0]]] for x in (0, 0.966)], carbon)
+    outline = [
+        (-0.085, -0.132),
+        (-0.089, -0.109),
+        (-0.091, 0.175),
+        (-0.082, 0.192),
+        (-0.015, 0.222),
+        (0.021, 0.227),
+        (0.03, 0.213),
+        (0.076, -0.171),
+        (0.073, -0.185),
+        (0.058, -0.188),
     ]
-    poly(vane, carbon, -X * s)
-    poly([v + X * s * 0.017 for v in vane], carbon, s * X)
-    grid([[p, p + s * X * 0.017] for p in vane + [vane[0]]], metal, smooth=False)
-    for y, z in [(0.622, -2.17), (0.65, -2.339)]:
-        ring(xyz(s * 0.978, y + 0.023, z - 0.095), X * s, 0.012, 0, chrome, 8)
+    edges = [
+        [wing_point(x, y * scale * 1.08, z * scale * 1.11) for y, z in outline]
+        for x, scale in [(0.957, 0.944), (0.962, 1), (0.974, 1), (0.979, 0.944)]
+    ]
+    poly(edges[0], carbon, -X * s)
+    poly(edges[-1], carbon, X * s)
+    grid([row + [row[0]] for row in edges], metal)
+    for y, z in [(0.011, 0.118), (0.033, -0.113)]:
+        p = wing_point(0.98, y, z)
+        ring(p, X * s, 0.011, 0, metal, 10)
+        ring(p + X * s * 0.002, X * s, 0.005, 0, chrome, 8)
     exec((root / "art" / "nose.py").read_text())
 part("Tail")
-box(xyz(0, 0.071, -2.341), (1.955, 0.225, 0.050), gloss, 0.072, k=4)
+
 box(xyz(0, 0.066, -2.373), (1.11, 0.048, 0.014), darkred, 0.021)
 box(xyz(0, 0.066, -2.383), (1.11, 0.021, 0.006), red, 0.009)
 box(xyz(0, 0.066, -2.387), (1.101, 0.007, 0.005), hot)
@@ -1067,11 +1124,11 @@ def rake(p):
         # Broaden the lamp panel and carry its mass down to the valance.
         x *= (
             1.0
-            + 0.045 * ramp(-1.67, -2.32, z) * ramp(0.39, 0.27, y)
-            + 0.021 * ramp(-1.85, -2.3, z) * ramp(-0.24, 0.0, y) * ramp(0.31, 0.18, y)
+            + 0.045 * ramp(-1.67, -2.32, z) * ramp(0.55, 0.33, y)
+            + 0.021 * ramp(-1.77, -2.32, z) * ramp(-0.24, 0.0, y) * ramp(0.39, 0.12, y)
         )
         y -= 0.021 * ramp(-1.67, -2.32, z) * ramp(-0.045, -0.25, y)
-        z += (0.035 * ramp(-0.08, -0.36, y) + 0.042 * ramp(0.15, 0.28, y)) * ramp(-2.0, -2.35, z)
+        z += (0.035 * ramp(-0.08, -0.36, y) + 0.019 * ramp(0.12, 0.32, y)) * ramp(-2.0, -2.35, z)
     return xyz(x, y, z)
 
 
@@ -1217,7 +1274,7 @@ def view(name, p, target, lens, frame=1):
 
 
 view("rear", xyz(-5.05, 1.89, -6.55), xyz(0, 0.12, 0), 51)
-if not game and "maps" in args:
+if not game and ("maps" in args or "master" in args):
     bpy.ops.object.select_all(action="DESELECT")
     for area in bpy.context.screen.areas:
         if area.type == "VIEW_3D":

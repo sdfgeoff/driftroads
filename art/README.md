@@ -4,14 +4,23 @@
 
 ## Inspect
 
-1. Open `Fastback.blend` in Blender 5.2. Its materials and images are packed. Use Material Preview or Rendered shading. The file includes a basic studio and an editable assembly grouped by component.
+1. Open `Fastback.blend` in Blender 5.2. The current high-resolution master uses editable materials without baked texture maps. Use Material Preview or Rendered shading. The file includes a basic studio and an editable assembly grouped by component.
 2. Scrub the 30 fps timeline from frame 1 to 121. Frame 1 is the closed rest pose. The doors, lights and wing deploy by frame 31, stay open through frame 75, and return by frame 113. The steering wheel and instrument pointers have demonstration motions.
 3. For a separate lighting rig and higher-resolution views, see `studio.py`. The procedural build does not require the studio script.
-4. The game file is a self-contained glTF binary. It has 60,602 triangles, one static assembly and eight independently animated rigid pivots. The Rust renderer can drive those pivots directly from game state. The master uses 213,681 mesh triangles plus lettering, finer surface sampling, dashboard digits and additional small details. The runtime draws its own speed readout.
+4. The game file is a self-contained glTF binary from the previous shape pass. The wing and trail sockets still use the previous hinge position. It has 60,602 triangles, one static assembly and eight independently animated rigid pivots. The Rust renderer can drive those pivots directly from game state. The master uses 219,437 mesh triangles plus lettering, finer surface sampling, dashboard digits and additional small details. The runtime draws its own speed readout.
 
 ## Compare silhouettes
 
-Run `bash art/compare.sh` from the project root with ImageMagick installed. The output in `target/fastback-comparison.jpg` stacks concept 06 above three game renders. Each view uses a fixed perspective lens with a shifted centre and uniform pixel scale. The views were fitted independently using the lamp centres, panel joints, mirrors and extremities. The painted views differ slightly in perspective. Keep the cameras fixed between model revisions.
+To rebuild the high-resolution model and render the three matching views without generating texture maps or exporting a game asset, run these commands from the repository root. Save manual edits separately before regenerating the master.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P art/fastback.py -- master
+blender -b art/Fastback.blend --python-exit-code 1 -P art/studio.py -- ref-rear ref-side ref-front
+```
+
+The three PNGs appear under `target/studio/`. The front view raises the headlamps while the doors stay closed.
+
+For the runtime model, run `bash art/compare.sh` from the project root with ImageMagick installed. The output in `target/fastback-comparison.jpg` stacks concept 06 above three game renders. Each view uses a fixed perspective lens with a shifted centre and uniform pixel scale. The views were fitted independently using the lamp centres, panel joints, mirrors and extremities. The painted views differ slightly in perspective. Keep the cameras fixed between model revisions.
 
 | Capture | Azimuth from rear | Elevation | Image size |
 | --- | ---: | ---: | ---: |
@@ -19,7 +28,7 @@ Run `bash art/compare.sh` from the project root with ImageMagick installed. The 
 | `--match-side` | 88.54° | 0.30° | 973 × 307 |
 | `--match-front` | 154.06° | 2.18° | 801 × 307 |
 
-## Rebuild
+## Optional textured builds
 
 The generator uses Blender 5.2's Python environment with NumPy, Pillow and SciPy. Run from the repository root. Save any manual edits separately before rebuilding because the commands regenerate both deliverables from the parametric source. The runtime is a lower-resolution evaluation of those same surface definitions. It does not automatically inherit hand edits in the Blender file.
 
@@ -44,7 +53,7 @@ The Fastback and prototype exporters both run [headlights.py](headlights.py) on 
 
 ## Materials
 
-`maps.py` unwraps each build separately. The master uses a 3072 × 3072 atlas and the game uses 2048 × 2048. After unwrapping, `seams.py` projects stitch paths onto the upholstery and writes them into albedo, roughness and normal relief. Both builds omit stitch geometry. Preview PNGs and bake caches are disposable. Albedo carries surface detail in sRGB and multiplies each finish's base colour. The linear normal map uses tangent-space relief for clearcoat, carbon weave, brushed metal and textured upholstery. The linear ORM map stores Cycles-baked ambient occlusion in red, roughness in green and metallic response in blue. The latter two multiply the material's scalar factors. Glass uses transparent material settings. Lamps, telltales and the neon graphics use emissive materials so their intensity and colour can be controlled independently.
+`maps.py` unwraps each build separately. When requested, the master uses a 3072 × 3072 atlas and the game uses 2048 × 2048. After unwrapping, `seams.py` projects stitch paths onto the upholstery and writes them into albedo, roughness and normal relief. Both builds omit stitch geometry. Preview PNGs and bake caches are disposable. Albedo carries surface detail in sRGB and multiplies each finish's base colour. The linear normal map uses tangent-space relief for clearcoat, carbon weave, brushed metal and textured upholstery. The linear ORM map stores Cycles-baked ambient occlusion in red, roughness in green and metallic response in blue. The latter two multiply the material's scalar factors. Glass uses transparent material settings. Lamps, telltales and the neon graphics use emissive materials so their intensity and colour can be controlled independently.
 
 ## Pivot conventions
 

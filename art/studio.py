@@ -7,7 +7,7 @@ import bpy
 import sys
 from pathlib import Path
 from mathutils import Vector
-from math import sin, cos, pi, atan2
+from math import sin, cos, pi, atan2, radians
 
 output = Path(__file__).resolve().parents[1] / "target" / "studio"
 output.mkdir(parents=True, exist_ok=True)
@@ -134,6 +134,16 @@ shots = {
     "profile": ((10.2, 0.1, 0.88), (0, 0, 0.075), 61, 1),
     "detail": ((1.71, 3.6, 0.37), (0.57, 2.23, 0.1), 46, 1),
 }
+# Match the game reference lenses using Blender's horizontal sensor fit.
+reference = {
+    "ref-rear": (1774, 580, 38.87, 1.65, 18.14, 338.3, 969, 284),
+    "ref-side": (973, 307, 88.54, 0.30, 24.0, 177.4, 491, 165),
+    "ref-front": (801, 307, 154.06, 2.18, 11.76, 177.0, 382, 152),
+}
+for label, (w, h, az, el, d, scale, cx, cy) in reference.items():
+    r = d * cos(radians(el))
+    pos = (-r * sin(radians(az)), r * cos(radians(az)), d * sin(radians(el)))
+    shots[label] = (pos, (0, 0, 0), 36.0 * d * scale / w, 1)
 for label in [a for a in args if a in shots] or ["rear", "open", "inside"]:
     pos, target, lens, frame = shots[label]
     s.frame_set(frame)
@@ -147,5 +157,20 @@ for label in [a for a in args if a in shots] or ["rear", "open", "inside"]:
     cam.data.dof.focus_distance = (cam.location - Vector(target)).length
     s.render.resolution_x = 928 if quick else 2560
     s.render.resolution_y = 522 if quick else 1440
+    cam.data.shift_x = cam.data.shift_y = 0
+    raised = []
+    if label in reference:
+        w, h, _, _, _, _, cx, cy = reference[label]
+        cam.data.shift_x = (w / 2 - cx) / w
+        cam.data.shift_y = (cy - h / 2) / w
+        cam.data.dof.use_dof = False
+        s.render.resolution_x, s.render.resolution_y = w, h
+        if label == "ref-front":
+            for side in ("L", "R"):
+                lamp = bpy.data.objects["Lamp." + side]
+                raised.append(lamp)
+                lamp.delta_rotation_quaternion = (cos(radians(14)), -sin(radians(14)), 0, 0)
     s.render.filepath = str(output / (("proof-" if quick else "") + label + ".png"))
     bpy.ops.render.render(write_still=True)
+    for lamp in raised:
+        lamp.delta_rotation_quaternion = (1, 0, 0, 0)
