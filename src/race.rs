@@ -107,6 +107,7 @@ pub struct Car {
     pub p: Vec3,
     pub v: Vec3,
     pub yaw: f32,
+    spin: f32,
     pub road: Frame,
     pub distance: f32,
     launch_up: Vec3,
@@ -307,6 +308,19 @@ impl Car {
         lo = lo.max(-6.);
         hi >= lo && !t.gaps.iter().any(|&(start, end)| lo > start && hi < end)
     }
+
+    fn restart_distance(&self, t: &Track, mut s: f32) -> f32 {
+        // Reserve the normal 11 m launch window after reaching cruise from rest.
+        // A landing can itself be a short platform. Check the next gap too.
+        let runway = self.chassis.cruise.powi(2) / (2. * self.chassis.acceleration) + 11.;
+        for &(start, end) in &t.gaps {
+            if s < end + 4. && start - s < runway {
+                s = end + 4.;
+            }
+        }
+        s
+    }
+
     fn step(&mut self, t: &Track, k: Input) {
         if self.wait > 0. {
             self.wait -= DT;
@@ -330,11 +344,12 @@ impl Car {
                     chassis: self.chassis,
                     ..Self::new(0.)
                 };
-                self.place(t, reset, 0.);
+                self.place(t, self.restart_distance(t, reset), 0.);
                 self.elapsed = elapsed;
                 self.falls = falls;
                 self.charge = charge;
                 self.boost_held = k.overdrive;
+                self.held = k.jump;
             }
             return;
         }
@@ -363,7 +378,9 @@ impl Car {
         }
         let old = self.p;
         self.wheel = k.steer;
-        self.yaw += k.steer * DT * self.chassis.turn_rate;
+        self.yaw += (k.steer * self.chassis.turn_rate + self.spin) * DT;
+        // Stabilizers arrest a spin, but the driver must correct the heading.
+        self.spin *= 1. - DT * (2. + 0.25 * self.chassis.grip);
         self.yaw = self.yaw.sin().atan2(self.yaw.cos());
         let lag = self.yaw - self.camera_yaw;
         self.camera_yaw += lag.sin().atan2(lag.cos()) * DT * 12.;
@@ -497,12 +514,14 @@ impl Car {
 pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
     let keys = keys.as_ref();
     assert_eq!(cars.len(), keys.len());
-    for (car, &input) in cars.iter_mut().zip(keys) {
+    for (id, &input) in keys.iter().enumerate() {
+        let car = &mut cars[id];
         if car.finish.is_some() {
             car.trail.pop_back();
             continue;
         }
         let previous = car.distance;
+        let recovering = car.wait > 0.;
         car.step(t, input);
         if car.distance >= t.end() && car.wait <= 0. {
             let fraction =
@@ -513,11 +532,41 @@ pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
             car.thrust = 0.;
         }
         car.elapsed += DT;
+        if recovering && car.wait == 0. {
+            // Leave space for another driver on the landing, including one
+            // arriving at speed or recovering on this same tick.
+            let frame = car.road;
+            let clear = |x: &f32| {
+                cars.iter().enumerate().all(|(j, other)| {
+                    let p = frame.local(other.p);
+                    id == j
+                        || other.wait > 0.
+                        || other.finish.is_some()
+                        || p.z > 7.
+                        || p.z < -7. - other.v.dot(frame.forward()).max(0.) * 0.2
+                        || (p.x - x).abs() >= 2.7
+                })
+            };
+            if let Some(x) = [0_f32, -2.8, 2.8, -5.6, 5.6]
+                .into_iter()
+                .filter(|x| x.abs() + cars[id].chassis.footprint[0] <= t.width)
+                .find(clear)
+            {
+                cars[id].p = frame.point(x, 0.);
+            }
+        }
     }
-    for i in 1..cars.len() {
-        let (before, rest) = cars.split_at_mut(i);
-        for a in before {
-            collide(a, &mut rest[0]);
+    // Revisit neighbours displaced by the next pair in a pile-up.
+    for _ in 0..3 {
+        let mut contact = false;
+        for i in 1..cars.len() {
+            let (before, rest) = cars.split_at_mut(i);
+            for a in before {
+                contact |= collide(a, &mut rest[0], t);
+            }
+        }
+        if !contact {
+            break;
         }
     }
 }
@@ -531,44 +580,95 @@ pub fn standings(cars: &[Car]) -> Vec<usize> {
     });
     order
 }
-fn collide(a: &mut Car, b: &mut Car) {
-    if a.finish.is_some() || b.finish.is_some() {
-        return;
+
+// Equal-mass rigid bodies in the local road plane. The centre of the
+// collision rectangle can be ahead of the vehicle origin on a long nose.
+struct Hull {
+    center: Vec3,
+    axes: [Vec3; 2],
+    half: [f32; 2],
+}
+impl Hull {
+    fn new(car: &Car, up: Vec3) -> Self {
+        let [width, tail, nose] = car.chassis.footprint;
+        let forward = (car.facing() * Vec3::Z)
+            .reject_from_normalized(up)
+            .normalize();
+        Self {
+            center: car.p + forward * ((nose - tail) * 0.5),
+            axes: [up.cross(forward), forward],
+            half: [width, (nose + tail) * 0.5],
+        }
     }
-    if a.wait > 0. || b.wait > 0. {
-        return;
+    fn radius(&self, axis: Vec3) -> f32 {
+        self.half[0] * axis.dot(self.axes[0]).abs() + self.half[1] * axis.dot(self.axes[1]).abs()
+    }
+    fn inverse_inertia(&self) -> f32 {
+        3. / (self.half[0].powi(2) + self.half[1].powi(2))
+    }
+}
+
+fn collide(a: &mut Car, b: &mut Car, t: &Track) -> bool {
+    if a.finish.is_some() || b.finish.is_some() || a.wait > 0. || b.wait > 0. {
+        return false;
     }
     let delta = b.p - a.p;
-    if delta.dot(a.road.up()).abs() > 1.3 || delta.dot(b.road.up()).abs() > 1.3 {
-        return;
+    let (ua, ub) = (a.road.up(), b.road.up());
+    if delta.length_squared() > 64.
+        || delta.dot(ua).abs() > 1.3
+        || delta.dot(ub).abs() > 1.3
+        || ua.dot(ub) < 0.5
+    {
+        return false;
     }
-    // Resolve on both cars' oriented axes, including inverted frames.
-    let axes = |q: Quat| [q * Vec3::X, q * Vec3::Z];
-    let left = axes(a.facing());
-    let right = axes(b.facing());
+    let up = (ua + ub).normalize();
+    let (left, right) = (Hull::new(a, up), Hull::new(b, up));
+    let offset = right.center - left.center;
     let mut depth = f32::INFINITY;
     let mut n = Vec3::ZERO;
-    for axis in [left, right].into_iter().flatten() {
-        let radius =
-            |basis: [Vec3; 2]| 1.15 * axis.dot(basis[0]).abs() + 2.05 * axis.dot(basis[1]).abs();
-        let separation = delta.dot(axis);
-        let overlap = radius(left) + radius(right) - separation.abs();
-        if overlap <= 0. {
-            return;
+    for axis in [left.axes, right.axes].into_iter().flatten() {
+        let separation = offset.dot(axis);
+        let overlap = left.radius(axis) + right.radius(axis) - separation.abs();
+        if overlap <= 0.0001 {
+            return false;
         }
         if overlap < depth {
             depth = overlap;
             n = axis * separation.signum();
         }
     }
-    let push = n * depth * 0.5;
-    a.p -= push;
-    b.p += push;
-    let impulse = n * ((a.v - b.v).dot(n).max(0.) * 0.8 + 2.);
-    a.impact = 0.19;
-    b.impact = 0.19;
-    a.v -= impulse;
-    b.v += impulse;
+    // Midpoint of the shared contact span. A rear-quarter tap has a long
+    // lever arm, while a square bumper hit passes through the centre.
+    let tangent = n.cross(up);
+    let d = offset.dot(tangent);
+    let (l, r) = (left.radius(tangent), right.radius(tangent));
+    let arm_a = ((-l).max(d - r) + l.min(d + r)) * 0.5;
+    let arm_b = arm_a - d;
+    let closing = (a.v - b.v).dot(n) + a.spin * arm_a - b.spin * arm_b;
+    if closing > 0. {
+        let (ia, ib) = (left.inverse_inertia(), right.inverse_inertia());
+        let impulse = 1.18 * closing / (2. + ia * arm_a * arm_a + ib * arm_b * arm_b);
+        a.v -= n * impulse;
+        b.v += n * impulse;
+        a.spin = (a.spin - impulse * arm_a * ia).clamp(-3., 3.);
+        b.spin = (b.spin + impulse * arm_b * ib).clamp(-3., 3.);
+        if closing > 1. {
+            let kick = (closing * 0.02).min(0.19);
+            a.impact = a.impact.max(kick);
+            b.impact = b.impact.max(kick);
+        }
+    }
+    // Separate even resting cars without adding energy or replaying impact FX.
+    for (car, sign) in [(a, -1.), (b, 1.)] {
+        car.p += n * (sign * depth * 0.5);
+        car.distance = t.project(car.p, car.distance, 4.);
+        car.road = t.at(car.distance);
+        if !car.air {
+            car.p = car.road.point(car.road.local(car.p).x, 0.);
+            car.v = car.v.reject_from_normalized(car.road.up());
+        }
+    }
+    true
 }
 
 #[cfg(test)]

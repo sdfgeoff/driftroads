@@ -61,6 +61,8 @@ fn miss() {
 #[test]
 fn bump() {
     let mut c = [Car::new(-1.), Car::new(1.)];
+    c[0].v.x = 5.;
+    c[1].v.x = -5.;
     tick(&mut c, &TRACKS[0], [Input::default(); 2]);
     assert!(c[0].v.x < 0. && c[1].v.x > 0.);
 }
@@ -583,4 +585,132 @@ fn tumbles_follow_the_edge_and_vary_on_repeat() {
     assert!(right.z < 0. && tumble(-1., 0).z > 0.);
     assert_ne!(right, tumble(1., 1));
     assert_eq!(right, tumble(1., 0));
+}
+
+#[test]
+fn overlapping_cars_separate_without_repeated_kicks() {
+    for speed in [0., 2.] {
+        let mut a = Car::new(-1.);
+        let mut b = Car::new(1.);
+        a.v = vec3(-speed, 0., 60.);
+        b.v = vec3(speed, 0., 60.);
+        assert!(collide(&mut a, &mut b, &TRACKS[0]));
+        assert!(!collide(&mut a, &mut b, &TRACKS[0]));
+        assert_eq!((a.v.x, b.v.x, a.impact, b.impact), (-speed, speed, 0., 0.));
+    }
+}
+
+#[test]
+fn rear_quarter_hits_rotate_the_target_and_square_hits_do_not() {
+    let t = &TRACKS[0];
+    for side in [-1., 1.] {
+        let mut a = Car::new(0.);
+        let mut b = Car::new(0.);
+        a.place(t, 20., -side * 2.5);
+        b.place(t, 23.6, 0.);
+        a.v = vec3(side * 9., 0., 60.);
+        b.v = Vec3::Z * 60.;
+        assert!(collide(&mut a, &mut b, t));
+        assert!(b.spin * side < -1. && b.v.x * side > 0.);
+        assert!((a.v.x + b.v.x - side * 9.).abs() < 0.001);
+        for _ in 0..30 {
+            b.step(t, Input::default());
+        }
+        assert!(b.yaw * side < -0.15 && b.spin.abs() < 1.);
+    }
+    let (mut a, mut b) = (Car::new(0.), Car::new(0.));
+    b.place(t, 4.9, 0.);
+    a.v.z = 72.;
+    b.v.z = 60.;
+    assert!(collide(&mut a, &mut b, t));
+    assert_eq!((a.spin, b.spin), (0., 0.));
+    assert!(a.v.z < 72. && b.v.z > 60.);
+}
+
+#[test]
+fn short_runups_restart_beyond_the_gap_without_spending_boost() {
+    for t in TRACKS.iter() {
+        for &(start, end) in &t.gaps {
+            let mut c = Car::new(0.);
+            c.place(t, start - 5., t.width + 2.);
+            c.charge = 0.;
+            c.step(t, Input::default());
+            assert!(c.wait > 0.);
+            while c.wait > 0. {
+                c.step(t, Input::default());
+            }
+            assert_eq!(c.distance, end + 4., "{} {}", t.name, start);
+            assert_eq!(c.v, Vec3::ZERO);
+            assert_eq!(c.charge, 0.);
+            assert!(c.supported(t, 0.));
+            assert_eq!(c.restart_distance(t, start - 50.), start - 50.);
+        }
+    }
+}
+
+#[test]
+fn recovery_keeps_the_passing_lane_clear() {
+    let t = &TRACKS[0];
+    let mut cars = [Car::new(0.), Car::new(0.)];
+    cars[0].recover(30.);
+    cars[0].wait = DT;
+    cars[1].place(t, 29., 0.);
+    cars[1].v.z = 60.;
+    tick(&mut cars, t, [Input::default(); 2]);
+    assert!(cars[0].p.x.abs() >= 2.7);
+    assert_eq!(cars[0].v, Vec3::ZERO);
+    assert_eq!(cars[1].impact, 0.);
+}
+
+#[test]
+fn four_simultaneous_restarts_leave_room_on_the_narrowest_course() {
+    let t = TRACKS
+        .iter()
+        .min_by(|a, b| a.width.total_cmp(&b.width))
+        .unwrap();
+    let mut cars = crate::grid(4, [0, 1, 2, 3]);
+    for c in &mut cars {
+        c.recover(20.);
+        c.wait = DT;
+    }
+    tick(&mut cars, t, [Input::default(); 4]);
+    for (i, c) in cars.iter().enumerate() {
+        assert!(c.p.x.abs() + c.chassis.footprint[0] <= t.width);
+        assert_eq!(c.v, Vec3::ZERO);
+        for b in &cars[..i] {
+            assert!((c.p.x - b.p.x).abs() >= 2.7);
+        }
+    }
+}
+
+#[test]
+fn a_clean_pit_can_be_broken_off_by_braking() {
+    let t = &TRACKS[0];
+    let mut cars = crate::grid(2, [2, 4, 0, 0]);
+    cars[0].place(t, 2., -2.5);
+    cars[1].place(t, 5.75, 2.);
+    for c in &mut cars {
+        c.v = Vec3::Z * 60.;
+    }
+    for i in 0..120 {
+        let steer = match i {
+            48..64 => 1.,
+            76..=119 => (-cars[0].yaw * 10. - cars[0].p.x * 0.25).clamp(-1., 1.),
+            _ => 0.,
+        };
+        tick(
+            &mut cars,
+            t,
+            [
+                Input {
+                    steer,
+                    brake: (72..112).contains(&i),
+                    ..Input::default()
+                },
+                Input::default(),
+            ],
+        );
+    }
+    assert!(cars[0].yaw.abs() < 0.1 && cars[0].p.x.abs() < 1.);
+    assert!(cars[1].yaw < -0.25 && cars[1].p.x < 0.);
 }

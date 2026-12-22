@@ -30,7 +30,8 @@ The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves,
 
 1. Tap to make small steering corrections. Hold to reach full steering lock. Cars cruise at 216 km/h. Hold throttle to reach the speed shown in the picker. Grip determines how quickly momentum follows the nose. Tap overdrive on the road to spend one of four charges. The multiplier applies to throttle speed and the duration is in seconds. Release and tap again after the burst ends. Braking cancels the burst and slows the car to 86 km/h.
 2. You can jump until the tail clears the takeoff edge, and the nose can catch the far lip. At cruising speed you travel about 48 metres in the air. Landing never triggers overdrive.
-3. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
+3. A square bumper hit transfers speed. To try a PIT manoeuvre, overlap the rival’s rear quarter, steer into it briefly, then tap the brake to disengage. Both cars can rotate. Countersteer to catch a slide.
+4. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
 
 ## Instruments and trails
 
@@ -85,4 +86,4 @@ For GPU pass timings run `cargo run --release -- --benchmark --passes`. OpenGL e
 
 Install the Rust target with `rustup target add wasm32-unknown-emscripten` and activate Emscripten 4.0.23. With the SDK environment loaded, run `bash web/build.sh` then `python3 -m http.server --directory target/site 8000`. Open http://localhost:8000 in a WebGL 2 browser. Use a keyboard or gamepad. GitHub Actions publishes the files in `target/site` to Pages on pushes to `main`.
 
-Hitting a barricade destroys the car on impact. After 1.6 seconds it respawns stationary beyond the barricade. Driving off a ledge still sends the car tumbling. Use `cargo run --release -- --impact` to capture a barrier collision.
+Hitting a barricade destroys the car on impact. After 1.6 seconds it respawns stationary beyond the barricade. Driving off a ledge sends the car tumbling. If the restart would leave too little road to reach cruise speed before the 11 m jump window, the car restarts 4 m beyond the gap. Recovery prefers the centre lane and looks for space beside passing traffic. Use `cargo run --release -- --impact` to capture a barrier collision.
