@@ -478,7 +478,7 @@ impl Render {
             let base = car_matrix(c);
             let model = &self.models[self.rig.model[id]].primary;
             for lamp in &model.lamps {
-                let mut light = lamp.placed(base, model.pivots[lamp.part], self.rig.lamps);
+                let mut light = lamp.placed(base, model.pivots[lamp.part], self.rig.lamps[id]);
                 match light.role {
                     Role::Tail if c.braking => light.intensity *= 7.5,
                     Role::Underglow if studio => continue,
@@ -517,8 +517,8 @@ impl Render {
             Quat::IDENTITY,
             Quat::from_rotation_y(rig.doors[0] * 62f32.to_radians()),
             Quat::from_rotation_y(-rig.doors[1] * 62f32.to_radians()),
-            lamp_rotation(rig.lamps),
-            lamp_rotation(rig.lamps),
+            lamp_rotation(rig.lamps[id]),
+            lamp_rotation(rig.lamps[id]),
             Quat::from_rotation_z(-c.wheel * 0.54),
             wing_rotation(c.flap),
             Quat::from_rotation_z((130. - 260. * (c.speed() / 360.).min(1.)).to_radians()),
@@ -529,7 +529,7 @@ impl Render {
             (base * hinge(pivot, rotations[i])).to_cols_array()
         });
         g.uniform_matrix_4_f32_slice(shader.loc("pose[0]"), false, pose.as_flattened());
-        let info = Vec4::new(id as f32, rig.lamps, c.thrust, c.speed().round());
+        let info = Vec4::new(id as f32, rig.lamps[id], c.thrust, c.speed().round());
         g.uniform_4_f32_slice(shader.loc("driver"), &info.to_array());
         g.uniform_1_i32(shader.loc("finish"), self.rig.paint[id] as i32);
         g.uniform_2_f32(

@@ -40,12 +40,6 @@ pub fn viewport(id: usize, players: usize, (w, h): (u32, u32)) -> [i32; 4] {
     ]
 }
 const PAINTS: [&str; 4] = ["Factory", "Crimson", "Glacier", "Amber"];
-const KEYS: [&str; 4] = [
-    "A D   /   W S   /   Space",
-    "Left Right   /   Up Down   /   R Shift",
-    "J L   /   I K   /   U",
-    "Num 4 6   /   8 5   /   0",
-];
 fn picker(width: f32, i: usize) -> [f32; 4] {
     let w = width.min(660.) - 48.;
     let x = (width - w) / 2.;
@@ -57,6 +51,7 @@ fn picker(width: f32, i: usize) -> [f32; 4] {
     }
 }
 pub struct Rig {
+    pub controls: crate::pads::Config,
     pub reflections: bool,
     pub shadows: bool,
     pub page: Page,
@@ -68,12 +63,12 @@ pub struct Rig {
     selected: usize,
     maps: MapList,
     dragging: bool,
-    pub cockpit: bool,
+    pub cockpit: [bool; 4],
     console: bool,
     pub doors: [f32; 2],
-    pub lamps: f32,
+    pub lamps: [f32; 4],
     open: [bool; 2],
-    lit: bool,
+    lit: [bool; 4],
     azimuth: f32,
     elevation: f32,
     distance: f32,
@@ -82,6 +77,7 @@ pub struct Rig {
 impl Default for Rig {
     fn default() -> Self {
         Self {
+            controls: Default::default(),
             page: Mode,
             reflections: true,
             shadows: true,
@@ -93,12 +89,12 @@ impl Default for Rig {
             selected: 0,
             maps: MapList::default(),
             dragging: false,
-            cockpit: false,
+            cockpit: [false; 4],
             console: false,
             doors: [0.; 2],
             open: [false; 2],
-            lit: true,
-            lamps: 1.,
+            lit: [true; 4],
+            lamps: [1.; 4],
             azimuth: 0.88,
             elevation: 0.27,
             distance: 6.35,
@@ -113,8 +109,8 @@ impl Rig {
             self.maps.reveal(level, TRACKS.len());
         }
     }
-    pub fn toggle_lights(&mut self) {
-        self.lit = !self.lit;
+    pub fn toggle_lights(&mut self, id: usize) {
+        self.lit[id] ^= true;
     }
     pub fn tour(&mut self, frame: u32) {
         let t = frame as f32 / 30.;
@@ -131,9 +127,9 @@ impl Rig {
         self.azimuth = 0.88 + 1.75 * ease(4., 8.) + 2.92 * ease(9.5, 14.);
         self.elevation = 0.27 - 0.13 * ease(4., 8.) + 0.31 * ease(9.5, 13.);
         self.distance = 6.35 - 1.1 * ease(6., 8.) + 1.85 * ease(9., 11.);
-        self.lit = frame >= 250;
+        self.lit[self.player] = frame >= 250;
         self.open = [(304..428).contains(&frame); 2];
-        self.cockpit = (447..570).contains(&frame);
+        self.cockpit[self.player] = (447..570).contains(&frame);
         self.console = (515..570).contains(&frame);
         self.look = 0.49 * (ease(15., 17.) - ease(17., 17.16));
         self.advance(1. / 30.);
@@ -152,8 +148,8 @@ impl Rig {
             self.azimuth = 2.49;
         }
         self.console = name == "--console";
-        self.cockpit = matches!(name, "--console" | "--interior" | "--driver");
-        self.lit = true;
+        self.cockpit[self.player] = matches!(name, "--console" | "--interior" | "--driver");
+        self.lit[self.player] = true;
         self.open = [name == "--garage"; 2];
         self.advance(1.);
     }
@@ -167,7 +163,7 @@ impl Rig {
     fn close(&mut self) {
         self.open = [false; 2];
         self.console = false;
-        self.cockpit = false;
+        self.cockpit.fill(false);
         self.look = 0.;
         self.dragging = false;
         self.maps.release();
@@ -246,6 +242,7 @@ impl Rig {
                 }
                 _ => return Action::Quit,
             },
+            Controls if n != 19 => self.controls.edit(n),
             Settings => match n {
                 0 => self.reflections ^= true,
                 1 => self.shadows ^= true,
@@ -261,7 +258,7 @@ impl Rig {
             Inspect => match n {
                 0 => self.open[0] = !self.open[0],
                 1 => self.open[1] = !self.open[1],
-                2 => self.lit = !self.lit,
+                2 => self.lit[self.player] = !self.lit[self.player],
                 3 => self.next_camera(),
                 _ => self.back(*players, *level),
             },
@@ -281,7 +278,7 @@ impl Rig {
             Settings => 3,
             Cars => 0,
             Map => TRACKS.len() + 1,
-            Controls => 1,
+            Controls => 20,
             Inspect => 5,
         }
     }
@@ -317,7 +314,26 @@ impl Rig {
                 let w = width.min(520.) - 32.;
                 [(width - w) * 0.5, 255. + n as f32 * 78., w, 58.]
             }
-            Controls => [width / 2. - 110., 611., 220., 55.],
+            Controls => {
+                let scale = (width / 900.).min(1.);
+                let center = width / 2.;
+                match n {
+                    0 | 1 => [
+                        center + (-400. + 410. * n as f32) * scale,
+                        82.,
+                        390. * scale,
+                        48.,
+                    ],
+                    18 => [center - 400. * scale, 611., 208. * scale, 55.],
+                    19 => [center - 110. * scale, 611., 220. * scale, 55.],
+                    _ => [
+                        center + (-132. + 270. * (n % 2) as f32) * scale,
+                        183. + (n / 2 - 1) as f32 * 46.,
+                        260. * scale,
+                        41.,
+                    ],
+                }
+            }
         }
     }
     fn hit(&self, (x, y): (i32, i32), (w, h): (u32, u32)) -> Option<usize> {
@@ -355,8 +371,9 @@ impl Rig {
                     scancode: Some(code),
                     ..
                 } => {
-                    for (id, keys) in crate::BINDINGS.iter().take(*players).enumerate() {
-                        if let Some(k) = keys.iter().position(|&key| key == code) {
+                    for id in 0..*players {
+                        let keys = self.controls.bindings(id);
+                        if let Some(k) = keys[..5].iter().position(|&key| key == code) {
                             return self.pick(id, k / 2, k == 1 || k == 2, *players, *level);
                         }
                     }
@@ -439,6 +456,9 @@ impl Rig {
                 K::Escape if self.page == Mode => return Action::Quit,
                 K::Escape | K::Backspace => self.back(*players, *level),
                 K::Return | K::KpEnter => return self.activate(level, players),
+                K::Left | K::Right if self.page == Controls => self.selected ^= 1,
+                K::Up if self.page == Controls => self.selected = (self.selected + 18) % 20,
+                K::Down if self.page == Controls => self.selected = (self.selected + 2) % 20,
                 K::Tab => self.selected = (self.selected + 1) % self.rows(),
                 K::Up | K::Left if self.page != Inspect => {
                     self.selected = (self.selected + self.rows() - 1) % self.rows()
@@ -446,7 +466,7 @@ impl Rig {
                 K::Down | K::Right if self.page != Inspect => {
                     self.selected = (self.selected + 1) % self.rows()
                 }
-                K::H => self.lit = !self.lit,
+                K::H => self.lit[self.player] = !self.lit[self.player],
                 K::C if self.page == Inspect => self.next_camera(),
                 K::Num1 if self.page == Inspect => self.open[0] = !self.open[0],
                 K::Num2 if self.page == Inspect => self.open[1] = !self.open[1],
@@ -458,14 +478,15 @@ impl Rig {
         Action::None
     }
     fn next_camera(&mut self) {
-        (self.cockpit, self.console) = (!self.console, self.cockpit && !self.console);
+        (self.cockpit[self.player], self.console) =
+            (!self.console, self.cockpit[self.player] && !self.console);
         self.look = 0.;
     }
     pub fn orbit(&mut self, yaw: f32, pitch: f32, zoom: f32) {
         if self.page != Inspect {
             return;
         }
-        if self.cockpit {
+        if self.cockpit[self.player] {
             self.look = (self.look + yaw).clamp(-1.65, 1.65);
         } else {
             self.azimuth += yaw;
@@ -481,10 +502,12 @@ impl Rig {
         for (value, active) in self.doors.iter_mut().zip(self.open) {
             step(value, active, 1.3);
         }
-        step(&mut self.lamps, self.lit, 2.5);
+        for (lamp, lit) in self.lamps.iter_mut().zip(self.lit) {
+            step(lamp, lit, 2.5);
+        }
     }
-    pub fn camera(&self, c: &Car, aspect: f32) -> (Vec3, Vec3, Vec3, f32) {
-        if self.cockpit {
+    pub fn camera(&self, c: &Car, id: usize, aspect: f32) -> (Vec3, Vec3, Vec3, f32) {
+        if self.cockpit[id] {
             let base = vehicle::car_matrix(c);
             if self.console {
                 let eye = base.transform_point3(vec3(-0.05, 0.46, -0.16));
@@ -606,7 +629,18 @@ impl Render {
                 self.text(x + w - 36., y + 15., 3., ">", tint);
             }
         }
-        self.center(width / 2., 678., 1.94, KEYS[id], WHITE);
+        let keys = self.rig.controls.bindings(id).map(|s| s.name());
+        let hint = format!(
+            "{} {}   /   {} {}   /   {}",
+            keys[0], keys[1], keys[2], keys[3], keys[4]
+        );
+        self.center(
+            width / 2.,
+            678.,
+            1.94f32.min((width - 36.) / self.text_width(&hint, 1.)),
+            &hint,
+            WHITE,
+        );
     }
     pub fn center(&mut self, x: f32, y: f32, size: f32, label: &str, col: u32) {
         let w = self.text_width(label, size);
@@ -674,67 +708,57 @@ impl Render {
             }
             Controls => {
                 self.rect(0., 0., width, 720., 0x050715);
-                let s = (width / 1140.).min(1.);
-                let x = width / 2. - 500. * s;
-                self.text(x, 65., 4.6 * s, "CONTROLS", WHITE);
-                for (i, row) in [
-                    [
-                        "Driver",
-                        "Steer / Car",
-                        "Throttle",
-                        "Brake",
-                        "Jump / Ready",
-                        "Overdrive",
-                    ],
-                    ["Player 1", "A / D", "W", "S", "Space", "L Shift"],
-                    [
-                        "Player 2",
-                        "Left / Right",
-                        "Up",
-                        "Down",
-                        "R Shift",
-                        "R Ctrl",
-                    ],
-                    ["Player 3", "J / L", "I", "K", "U", "O"],
-                    [
-                        "Player 4",
-                        "Num 4 / 6",
-                        "Num 8",
-                        "Num 5",
-                        "Num 0",
-                        "Num Enter",
-                    ],
-                ]
-                .iter()
-                .enumerate()
-                {
-                    for (j, label) in row.iter().enumerate() {
-                        self.text(
-                            x + [0., 148., 350., 497., 622., 842.][j] * s,
-                            155. + i as f32 * 53.,
-                            2.12 * s,
-                            label,
-                            if i == 0 {
-                                0x8b9abc
-                            } else if j == 0 {
-                                TINT[i - 1]
-                            } else {
-                                WHITE
-                            },
-                        );
-                    }
+                let s = (width / 900.).min(1.);
+                let x = width / 2. - 400. * s;
+                let tint = TINT[self.rig.controls.seat];
+                self.text(x, 26., 4. * s, "CONTROLS", WHITE);
+                let cfg = &self.rig.controls;
+                let count = cfg.connected.iter().filter(|&&b| b).count();
+                self.text(
+                    x + 410. * s,
+                    40.,
+                    2. * s,
+                    &format!("GAMEPADS CONNECTED   {count}"),
+                    tint,
+                );
+                for (i, txt) in ["ACTION", "KEYBOARD", "GAMEPAD"].iter().enumerate() {
+                    self.text(x + 268. * i as f32 * s, 149., 2. * s, txt, 0x91a4c8);
                 }
-                for (i, label) in [
-                    "Choose colour with Throttle / Brake. Jump toggles ready.",
-                "Pad    Stick to steer    RT throttle    LT brake    A jump / ready    X overdrive",
-                    "P  Pause      C  Camera      H  Lights      M  Sound      Esc  Menu",
-                    "Inspect    Drag to orbit    Scroll to zoom    1 / 2  Doors    C  Cabin",
-                ]
-                .iter()
-                .enumerate()
-                {
-                    self.text(x, 432. + i as f32 * 40., 2.05 * s, label, WHITE);
+                for (i, txt) in crate::pads::ACTIONS.iter().enumerate() {
+                    self.text(x, 194. + 46. * i as f32, 2.25 * s, txt, WHITE);
                 }
+                for n in 0..20 {
+                    let [a, b, w, h] = self.rig.bounds(width, n);
+                    let focus = selected == n;
+                    let label = self.rig.controls.label(n);
+                    self.rect(a, b, w, h, if focus { tint } else { 0x101930 });
+                    let size = (2.3 * s).min((w - 24. * s) / self.text_width(&label, 1.).max(1.));
+                    self.center(
+                        a + w / 2.,
+                        b + h / 2. - size * 4.,
+                        size,
+                        &label,
+                        if focus { 0x050715 } else { WHITE },
+                    );
+                }
+                let cfg = &self.rig.controls;
+                let hint = if !cfg.status.is_empty() {
+                    &cfg.status
+                } else if cfg.capture.is_some() {
+                    "Esc or pad Back cancels"
+                } else {
+                    "Select a binding, then press its new key, button or trigger. Used inputs swap."
+                };
+                let hint = hint.to_owned();
+                self.center(width / 2., 566., 1.96 * s, &hint, tint);
+                self.center(
+                    width / 2.,
+                    686.,
+                    1.8 * s,
+                    "Left stick steers     /     P  Pause     /     M  Sound     /     Esc  Menu",
+                    0x99acca,
+                );
+                return;
             }
             Inspect => {}
         }
@@ -745,8 +769,8 @@ impl Render {
                 && [
                     self.rig.open[0],
                     self.rig.open[1],
-                    self.rig.lit,
-                    self.rig.cockpit,
+                    self.rig.lit[id],
+                    self.rig.cockpit[id],
                     false,
                 ][i];
             let label = match page {
@@ -780,7 +804,7 @@ impl Render {
                     "Lights",
                     if self.rig.console {
                         "Outside"
-                    } else if self.rig.cockpit {
+                    } else if self.rig.cockpit[id] {
                         "Stereo"
                     } else {
                         "Cabin"

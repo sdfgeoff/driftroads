@@ -6,16 +6,18 @@ Native arcade hover racing with Rust, glow, glam and SDL2. Requires Cargo, SDL2 
 
 Choose single-player against the CPU or two to four local players. Pick a course from the rotating 3D preview. Scroll the list with the mouse wheel, scrollbar, arrow keys or D-pad. Page Up and Page Down move eight places. Home and End jump to the first and last course. All drivers can select their cars and colours together with the controls below or click in their own panel. The last Ready starts the countdown. Changing a choice clears that player's ready state. Escape or right-click goes back.
 
-| Player | Steer / choose car | Throttle / next colour | Brake / previous colour | Jump / ready | Overdrive |
-| --- | --- | --- | --- | --- | --- |
-| 1 | A / D | W | S | Space | Left Shift |
-| 2 | Left / Right | Up | Down | Right Shift | Right Ctrl |
-| 3 | J / L | I | K | U | O |
-| 4 | Numpad 4 / 6 | Numpad 8 | Numpad 5 | Numpad 0 | Numpad Enter |
+| Player | Steer / choose car | Throttle / next colour | Brake / previous colour | Jump / ready | Overdrive | Camera | Headlights |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | A / D | W | S | Space | Left Shift | C | H |
+| 2 | Left / Right | Up | Down | Right Shift | Right Ctrl | Page Up | Page Down |
+| 3 | J / L | I | K | U | O | Y | T |
+| 4 | Numpad 4 / 6 | Numpad 8 | Numpad 5 | Numpad 0 | Numpad Enter | Numpad 7 | Numpad 9 |
 
-Single-player races accept either of the first two layouts.
+Open **Controls** and choose a player. Cycle Auto to assign a numbered gamepad or choose keyboard only. Pad numbers follow connection slots. Select a binding and press a key, button or trigger. Escape or pad Back cancels. Used keys swap across players and used buttons swap within that player. Reset all restores all four layouts. Changes save in browser local storage or the native SDL preferences folder.
 
-1. SDL gamepads fill seats from the last player backwards. With one pad and two players, player 2 gets the pad. Use the D-pad to select, A to confirm or jump, left stick to steer, right trigger for throttle, X for overdrive, left trigger to brake and Start to pause. The keyboard remains active.
+Single-player races accept either of the first two keyboard layouts.
+
+1. In Auto, SDL gamepads fill seats from the last player backwards. With one pad and two players, player 2 gets the pad. Use the D-pad to select, A to confirm or jump, left stick to steer, right trigger for throttle, X for overdrive, left trigger to brake, Y for camera, RB for headlights and Start to pause. The analog left stick and menu navigation stay fixed when remapping race buttons. The keyboard remains active.
 2. Each car has individual handling. Choose Inspect to explore cars with a detailed cabin and working instruments.
 3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
 4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
@@ -46,7 +48,7 @@ The [renderer guide](assets/shaders/README.md) covers clustered forward lighting
 The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. The 37,951-triangle main model has a [6,644-triangle LOD](assets/fastback-lod.glb) for reflections and distant views. The renderer drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each car captures the track, buildings, nearby rivals and trails once per frame at 128 pixels per face. Every viewport samples the same capture for that car. Settings lets you switch to sky-only reflections and independently disable race shadows for the current session.
 
 1. Choose Inspect on any car selection panel. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
-2. In a race, C switches between the chase camera and cockpit. H toggles the headlights. The camera and lights are shared in split screen.
+2. Each racer independently switches camera and headlights. Engine and effect sounds are mixed in stereo by viewport position. M mutes the entire mix.
 3. The [artist notes](art/README.md) link all five Blender masters and describe the export process. For a still, try `cargo run --release -- --match-rear --car=Crossfire`.
 
 ## Development
@@ -64,7 +66,7 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 | --- | --- |
 | Menus | `--settings`, `--menu`, `--controls`, `--map`, `--vertigo`, `--orbital`, `--switchback`, `--barriers` |
 | Vehicle picker and inspection | `--cars`, `--cars2`, `--cars3`, `--cars4`, `--garage`, `--front`, `--interior`, `--console` |
-| Race | `--beam`, `--solo`, `--split`, `--three`, `--four`, `--gap`, `--obstacle`, `--impact`, `--driver`, `--loop`, `--inverted`, `--climb` |
+| Race | `--beam`, `--solo`, `--split`, `--mixed`, `--three`, `--four`, `--gap`, `--obstacle`, `--impact`, `--driver`, `--loop`, `--inverted`, `--climb` |
 | Staged finishes | `--waiting`, `--results`, `--finish-reel` (four-player video) |
 | Silent video | `--lineup`, `--tour` |
 | Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel` |

@@ -308,11 +308,11 @@ impl Render {
         let kick = view_rotation * c.boost_kick();
         eye += kick;
         target -= kick * 1.25;
-        let cabin = self.rig.cockpit && c.wait <= 0. && !results_ready(cars);
+        let cabin = self.rig.cockpit[id] && c.wait <= 0. && !results_ready(cars);
         let mut up = local_up + right * c.bank * 0.075;
         let mut fov = 0.95 + rush * 0.30;
         if menu || cabin {
-            (eye, target, up, fov) = self.rig.camera(c, w as f32 / h as f32);
+            (eye, target, up, fov) = self.rig.camera(c, id, w as f32 / h as f32);
             if cabin && !menu {
                 let kick = view_rotation * c.boost_kick() * 0.12;
                 eye += kick;

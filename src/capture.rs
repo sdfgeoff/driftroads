@@ -45,8 +45,10 @@ impl Capture {
             "--menu" | "--map" | "--vertigo" | "--orbital" | "--loop" | "--inverted"
             | "--climb" | "--cars" | "--cars2" | "--cars3" | "--cars4" | "--four" | "--three"
             | "--switchback" | "--barriers" | "--results" | "--waiting" | "--beam" | "--impact"
-            | "--obstacle" | "--settings" | "--controls" | "--split" | "--solo" | "--gap"
-            | "--garage" | "--front" | "--interior" | "--console" | "--driver" => Mode::Still(arg),
+            | "--obstacle" | "--settings" | "--controls" | "--mixed" | "--split" | "--solo"
+            | "--gap" | "--garage" | "--front" | "--interior" | "--console" | "--driver" => {
+                Mode::Still(arg)
+            }
             _ => return Err(format!("Unknown preview option {arg}")),
         };
         std::fs::create_dir_all("target").map_err(|e| e.to_string())?;
@@ -80,6 +82,11 @@ impl Capture {
         if let Mode::Still(ref arg) = self.mode {
             let name = arg.as_str();
             r.rig.preview(name);
+            if name == "--mixed" {
+                r.rig.cockpit[1] = true;
+                r.rig.toggle_lights(0);
+                r.rig.advance(1.);
+            }
             if let Some(id) = std::env::args().skip(2).find_map(|a| {
                 a.strip_prefix("--car=")
                     .and_then(|n| CHASSIS.iter().position(|c| c.name.eq_ignore_ascii_case(n)))
@@ -92,14 +99,16 @@ impl Capture {
                 } else {
                     shot
                 });
-                r.rig.lamps = shot.lamps as i32 as f32;
+                r.rig.lamps[0] = shot.lamps as i32 as f32;
             }
             if std::env::args().skip(2).any(|a| a == "--lights-off") {
-                r.rig.toggle_lights();
+                for id in 0..4 {
+                    r.rig.toggle_lights(id);
+                }
                 r.rig.advance(1.);
             }
             game.players = match name {
-                "--split" | "--cars2" => 2,
+                "--mixed" | "--split" | "--cars2" => 2,
                 "--cars3" | "--three" => 3,
                 "--cars4" | "--four" | "--waiting" | "--results" => 4,
                 _ => 1,
@@ -116,6 +125,7 @@ impl Capture {
                 name,
                 "--driver"
                     | "--solo"
+                    | "--mixed"
                     | "--split"
                     | "--gap"
                     | "--four"
@@ -286,10 +296,9 @@ impl Capture {
                 .write_all(buf)
                 .map_err(|e| e.to_string())?;
             if let Some((audio, synth)) = self.recording.as_mut() {
-                use sdl2::audio::AudioCallback;
                 let mut samples = [0f32; 1600];
-                synth.update(&game.cars[0], !game.finished);
-                synth.callback(&mut samples);
+                synth.update(&game.cars[..game.players], !game.finished);
+                synth.mono(&mut samples);
                 audio
                     .write_all(bytemuck::cast_slice(&samples))
                     .map_err(|e| e.to_string())?;

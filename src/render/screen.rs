@@ -49,7 +49,7 @@ impl Render {
                 self.menu(width, game.level, game.players, id);
             } else {
                 let c = &cars[id];
-                if !game.paused && !game.finished && (!self.rig.cockpit || c.wait > 0.) {
+                if !game.paused && !game.finished && (!self.rig.cockpit[id] || c.wait > 0.) {
                     self.gauge(width, c);
                 }
                 let rank = order.iter().position(|&n| n == id).unwrap() + 1;

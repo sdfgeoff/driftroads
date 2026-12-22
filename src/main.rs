@@ -8,6 +8,7 @@ mod race;
 mod render;
 mod track;
 
+#[cfg(test)]
 use pads::BINDINGS;
 use race::*;
 use render::*;
@@ -162,6 +163,9 @@ fn main() -> Result<(), String> {
     let mut motor = audio::Motor::open(&sdl);
     let mut muted = false;
     let mut pads = pads::Pads::new(&sdl);
+    if capture.is_none() {
+        r.rig.controls.load();
+    }
     let mut events = sdl.event_pump()?;
 
     let mut game = Session::menu(1, 0);
@@ -174,17 +178,20 @@ fn main() -> Result<(), String> {
     let frame = move || -> Result<bool, String> {
         let _keep_alive = &runtime;
         for e in events.poll_iter() {
-            let e = pads.translate(
+            let Some(e) = pads.translate(
                 e,
                 game.players,
                 game.menu.then_some(r.rig.page),
                 game.finished,
-            );
+                &mut r.rig.controls,
+            ) else {
+                continue;
+            };
             if game.menu {
-                match r
+                let action = r
                     .rig
-                    .navigate(&e, window.size(), &mut game.level, &mut game.players)
-                {
+                    .navigate(&e, window.size(), &mut game.level, &mut game.players);
+                match action {
                     Action::Quit if cfg!(target_os = "emscripten") => continue,
                     Action::Quit => return Ok(false),
                     Action::None => continue,
@@ -192,6 +199,24 @@ fn main() -> Result<(), String> {
                         game.start(&mut r);
                         continue;
                     }
+                }
+            }
+            if let (
+                false,
+                Event::KeyDown {
+                    repeat: false,
+                    scancode: Some(s),
+                    ..
+                },
+            ) = (game.paused || game.finished, &e)
+            {
+                if let Some((id, a)) = r.rig.controls.toggle(game.players, *s) {
+                    if a == 6 {
+                        r.rig.cockpit[id] ^= true;
+                    } else {
+                        r.rig.toggle_lights(id);
+                    }
+                    continue;
                 }
             }
             let key = match e {
@@ -222,8 +247,7 @@ fn main() -> Result<(), String> {
                     r.rig.start();
                     game = Session::menu(game.players, game.level);
                 }
-                K::H => r.rig.toggle_lights(),
-                K::C => r.rig.cockpit = !r.rig.cockpit,
+
                 K::M => muted = !muted,
 
                 K::P if !game.menu && !game.finished => game.paused = !game.paused,
@@ -237,6 +261,7 @@ fn main() -> Result<(), String> {
                 _ => {}
             }
         }
+        r.rig.controls.save();
         let t = &TRACKS[game.level];
         let now = Instant::now();
         acc += (now - last).as_secs_f32().min(0.1);
@@ -266,8 +291,11 @@ fn main() -> Result<(), String> {
                         controls[1] = game.cars[1].ai(t);
                     }
                     for (id, input) in controls.iter_mut().enumerate().take(game.players) {
-                        *input = pads::keyboard(id, game.players, &mut game.steering[id], down);
-                        pads.inputs(game.players, id, input);
+                        *input =
+                            r.rig
+                                .controls
+                                .keyboard(id, game.players, &mut game.steering[id], down);
+                        pads.inputs(&r.rig.controls, game.players, id, input);
                     }
                     let n = game.cars.len();
                     tick(&mut game.cars, t, &controls[..n]);
@@ -277,12 +305,8 @@ fn main() -> Result<(), String> {
         }
         if let Some(m) = motor.as_mut() {
             m.lock().update(
-                &game.cars[0],
-                !muted
-                    && !game.menu
-                    && !game.paused
-                    && game.cars[0].finish_age() < COAST
-                    && game.time >= 0.,
+                &game.cars[..game.players],
+                !muted && !game.menu && !game.paused && !game.finished && game.time >= 0.,
             );
         }
         let (w, h) = window.drawable_size();
