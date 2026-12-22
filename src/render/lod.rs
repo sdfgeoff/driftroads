@@ -4,7 +4,7 @@
 use super::*;
 use glam::Vec4;
 
-const CAR_EXTENT: Vec3 = vec3(1.5, 1.15, 3.2);
+const CAR_EXTENT: Vec3 = vec3(1.5, 1.15, 3.5);
 
 // A square spot frustum includes areas outside the circular beam. Test
 // range against the nearest box point, then a tangent plane of the cone.

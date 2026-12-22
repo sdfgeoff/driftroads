@@ -26,8 +26,8 @@ pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
         lods: &[(24., include_bytes!("../../assets/longbow-lod.glb"))],
         glb: include_bytes!("../../assets/longbow.glb"),
         paint: 0xec5325,
-        engine: vec3(0.53, -0.17, -2.26),
-        tip: vec3(1.14, 0.355, -2.14),
+        engine: vec3(0.55, -0.17, -2.307),
+        tip: vec3(1.098, 0.365, -2.134),
     },
     Asset {
         lods: &[(24., include_bytes!("../../assets/crossfire-lod.glb"))],

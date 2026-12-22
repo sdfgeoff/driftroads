@@ -55,7 +55,7 @@ pub static CHASSIS: [Chassis; 5] = [
     FASTBACK,
     Chassis {
         name: "Longbow",
-        footprint: [1.24, 2.28, 3.15],
+        footprint: [1.22, 2.31, 3.425],
         throttle_speed: 83.,
         grip: 7.5,
         multiplier: 1.18,

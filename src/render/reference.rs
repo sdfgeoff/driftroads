@@ -31,7 +31,7 @@ impl Reference {
         })
     }
     pub(crate) fn wider(mut self) -> Self {
-        self.pixels_per_metre *= 0.82;
+        self.pixels_per_metre *= 0.73;
         self
     }
     pub(super) fn camera(self, c: &Car) -> (Vec3, Vec3, Vec3, f32) {
