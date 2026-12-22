@@ -7,7 +7,7 @@
 Open `Fastback.blend` in Blender 5.2. The file contains the high-resolution model, textures, lights and cameras. It works with script execution disabled. Edit the meshes directly and save the file. The other four [blockouts](../assets/placeholders/README.md) have their own Blender files.
 
 1. In the Outliner, expand **Fastback** for Exterior, Interior and Moving parts. The studio and cameras are separate. Press Numpad 0 to leave camera view. Use the Overlays button to show editing guides.
-2. Use Material Preview or Rendered shading. In the Shader Editor, **Thread colour** controls stitching on the upholstery materials. **Weave scale** and **Carbon tint** control the Carbon finish. A packed 6144 × 6144 mask places the dash and wheel stitches, and a repeating 512 × 512 twill texture drives the carbon colour and relief. Preserve the UVs when adjusting those surfaces.
+2. Use Material Preview or Rendered shading. In the Shader Editor, **Thread colour** controls stitching on the upholstery materials. **Weave scale** and **Carbon tint** control the Carbon finish. A packed 6144 × 6144 mask places the dash stitches, and a repeating 512 × 512 twill texture drives the carbon colour and relief. Preserve the UVs when adjusting those surfaces.
 3. Scrub to a marker and press F12. The camera and lighting follow the timeline. The doors, lamps and wing open between frames 1 and 31, then close between 75 and 113. After the side view the lamps deploy separately.
 
 | Frame | View |
@@ -36,6 +36,8 @@ The intake vanes are a separate mirrored object. Check their ends and the small 
 3. **Drop glass** has rounded corners and a Solidify modifier. The **Belt scraper** moves with the door. The **Division channel** and upper seals stay on the body.
 4. Each **Backrest** and **Squab** has a continuous subdivision cage. Preserve the **Sew lines** UVs for the packed **Seat double stitch** texture on **Seat leather** and **Seat suede**.
 5. Check **Wing foil** against the pivots at frames 1 and 31. Hide **Tail light cover** to reach the segmented lamps.
+6. **Tempered tips** uses a UV gradient for the heat tint. The grooves are recessed into the barrel. The two **Outlet reflection** and two **Inside bounce** area lights belong to the studio. They are linked to the metal tips and should stay out of exports.
+7. The steering rim, rocker legends, pedal tread, indicator prisms, radiator fins and headlamp fluting have packed texture maps. The wheel stitching runs around the existing rim UV seam. Preserve the UVs when changing these parts.
 
 ### Construction references
 
@@ -45,6 +47,8 @@ The design follows the concept sheet. These photos and sections informed how par
 2. [Frameless window seal sections](https://www.jishulink.com/post/1896682) and [door handle details](https://www.topgear.com/car-news/list/top-gears-top-9-door-handles-edition)
 3. [NSX seat upholstery](https://collectingcars.com/for-sale/1991-honda-nsx-9) and [centre stack](https://carsandbids.com/auctions/K17dWMv2/1991-acura-nsx)
 4. [Wing mounts and end plates](https://motoiq.com/lucy-in-the-sky-with-diamonds-bbis-autosports-pikes-peak-porsche-911-turbo/8/)
+5. [Shift boot](https://toprankglobal.jp/stockdetail/97670/1991%20Honda%20NSX), [pedal covers](https://www.rspeed.net/product_p/nc0-5145.htm) and [paddle shape](https://www.4starclassics.com/for-sale/ferrari-360-challenge-stradale-for-sale-2/)
+6. [Adjustable brackets](https://orranje.co.uk/product/orranje-g-wing-adjustable-kit), [front lamp lenses](https://titchauto.com/products/1986-ferrari-mondial-3-2) and [mirror bases](https://www.rzcreweurope.com/products/evs-tuning-carbon-gtlm-aero-mirrors-silver-honda-nsx-na1-na2-evs-nsx-gtlm-01s00)
 
 ## Moving parts
 
@@ -52,7 +56,7 @@ The design follows the concept sheet. These photos and sections informed how par
 
 ## Runtime export
 
-The master (302,395 triangles before modifiers, 732,213 with the rear quarter at level 3 and other modifiers at viewport settings, excluding lettering) includes extra details and a revised wing position. The game still uses the previous 60,602-triangle GLB. Editing the master leaves that file unchanged. Before replacing the runtime asset, prepare a lighter mesh with runtime texture maps, check the trail sockets against the new wing, and exclude the studio, cameras and demonstration speed display. Blender shader nodes such as procedural grain and bump need conversion for glTF.
+The master (347,905 triangles before modifiers, 888,693 with the rear quarter at level 3 and other modifiers at viewport settings, excluding lettering) includes extra details and a revised wing position. The game still uses the previous 60,602-triangle GLB. Editing the master leaves that file unchanged. Before replacing the runtime asset, prepare a lighter mesh with runtime texture maps, check the trail sockets against the new wing, and exclude the studio, cameras and demonstration speed display. Blender shader nodes such as procedural grain and bump need conversion for glTF.
 
 The remaining Python utilities support GLB export. `tangents.py` fills missing tangent directions and `headlights.py` attaches spotlights to exported meshes. Run `python3 art/verify.py` from the repository root to validate the shipped Fastback GLB.
 
