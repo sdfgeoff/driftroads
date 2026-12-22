@@ -31,7 +31,7 @@ impl TrailPoint {
 pub struct Chassis {
     pub name: &'static str,
     // Closed exterior bounds in metres, half-width, tail reach, nose reach.
-    footprint: [f32; 3],
+    pub(crate) footprint: [f32; 3],
     pub turn_rate: f32,
     pub acceleration: f32,
     pub cruise: f32,
@@ -55,7 +55,7 @@ pub static CHASSIS: [Chassis; 5] = [
     FASTBACK,
     Chassis {
         name: "Longbow",
-        footprint: [1.24, 2.27, 3.13],
+        footprint: [1.24, 2.28, 3.15],
         throttle_speed: 83.,
         grip: 7.5,
         multiplier: 1.18,
@@ -64,7 +64,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Crossfire",
-        footprint: [1.24, 2.75, 2.47],
+        footprint: [1.25, 2.74, 2.49],
         throttle_speed: 72.,
         grip: 14.,
         multiplier: 1.38,
@@ -73,7 +73,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Revenant",
-        footprint: [1.26, 2.59, 2.63],
+        footprint: [1.28, 2.59, 2.63],
         throttle_speed: 80.,
         grip: 9.,
         multiplier: 1.24,
@@ -82,7 +82,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Sundowner",
-        footprint: [1.19, 2.67, 2.46],
+        footprint: [1.20, 2.62, 2.47],
         throttle_speed: 74.,
         grip: 11.,
         multiplier: 1.25,

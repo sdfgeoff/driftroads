@@ -586,6 +586,25 @@ fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
 }
 
 #[test]
+fn road_contact_matches_closed_bodywork() {
+    for (chassis, asset) in CHASSIS.iter().zip(&ASSETS) {
+        let mesh = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
+        let mut bounds = Vec3::ZERO;
+        for vertex in mesh.vertices.chunks_exact(STRIDE) {
+            let p = Vec3::from_slice(vertex);
+            bounds = bounds.max(vec3(p.x.abs(), -p.z, p.z));
+        }
+        let footprint = Vec3::from_array(chassis.footprint);
+        // Allow rounding the authored dimensions to the nearest centimetre.
+        assert!(
+            bounds.abs_diff_eq(footprint, 0.006),
+            "{} has exterior {bounds:?} but uses {footprint:?} for road contact",
+            chassis.name
+        );
+    }
+}
+
+#[test]
 fn reflection_meshes_preserve_exterior_rigs() {
     for asset in &ASSETS {
         let main = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
