@@ -5,6 +5,7 @@ mod course;
 mod garage;
 mod lod;
 mod screen;
+mod timing;
 mod turntable;
 pub use garage::{viewport, Action, Page};
 pub const TINT: [u32; 4] = [CY, PK, GOLD, 0x91ff67];
@@ -21,6 +22,7 @@ pub const WHITE: u32 = 0xe0faff;
 const GOLD: u32 = 0xffc145;
 pub struct Render {
     pub gl: gl::Context,
+    pub timings: timing::Timings,
     pub shadow_triangles: usize,
     programs: program::Programs,
     clusters: cluster::Clusters,
@@ -112,6 +114,7 @@ impl Render {
         );
         g.generate_mipmap(gl::TEXTURE_2D);
         Self {
+            timings: timing::Timings::default(),
             shadow_triangles: 0,
             models,
             course: course::Course::new(&g, stream),
@@ -312,6 +315,7 @@ impl Render {
             * Mat4::perspective_rh_gl(fov, w as f32 / h as f32, near, cluster::FAR);
         let view = Mat4::look_at_rh(eye, target, up);
         let matrix = projection * view;
+        self.timings.begin(&self.gl, "View setup");
         let lights = self.lights(cars, id, menu);
         unsafe {
             let g = &self.gl;
@@ -359,7 +363,9 @@ impl Render {
             return;
         }
         self.rect(-1., -1., 2., 2., 0);
+        self.timings.begin(&self.gl, "Sky");
         self.draw(Mat4::IDENTITY, Batch::Sky);
+        self.timings.begin(&self.gl, "Course");
         let pass = lod::View::new(matrix, h);
         // Avoid filling the chase camera with a trailing driver's bonnet.
         let visible = |n: usize, car: &Car| {
@@ -373,6 +379,7 @@ impl Render {
             self.programs.batch(&self.gl, Batch::World, matrix);
             self.course.draw(&self.gl, self.stream, &pass, false);
         }
+        self.timings.begin(&self.gl, "Cars");
         unsafe {
             self.programs.vehicle.matrix(&self.gl, matrix);
         }
@@ -395,12 +402,14 @@ impl Render {
             g.depth_mask(true);
             g.disable(gl::BLEND);
         }
+        self.timings.begin(&self.gl, "Trails");
         for (n, car) in cars.iter().enumerate() {
             if car.finish.is_none() && visible(n, car) {
                 self.ribbon(car, TINT[n], self.rig.model[n]);
             }
         }
         self.draw(matrix, Batch::Trail);
+        self.timings.begin(&self.gl, "Resolve and mips");
         unsafe {
             let g = &self.gl;
             g.bind_texture(gl::TEXTURE_2D, Some(self.scene));
@@ -408,6 +417,7 @@ impl Render {
             g.generate_mipmap(gl::TEXTURE_2D);
         }
         self.rect(-1., -1., 2., 2., 0);
+        self.timings.begin(&self.gl, "Post");
         self.draw(Mat4::IDENTITY, Batch::Post);
     }
     fn studio(&mut self, matrix: Mat4, eye: Vec3, c: &Car, id: usize, viewport: [i32; 4]) {

@@ -4,6 +4,7 @@ use crate::Session;
 
 impl Render {
     pub fn frame(&mut self, game: &Session, (w, h): (u32, u32)) {
+        self.timings.begin(&self.gl, "Frame setup");
         let t = &TRACKS[game.level];
         let cars = &game.cars;
         unsafe {
@@ -39,6 +40,7 @@ impl Render {
             } else {
                 self.view([x, bottom, vw, vh], t, cars, id, game.menu);
             }
+            self.timings.begin(&self.gl, "HUD");
             if game.menu {
                 self.menu(width, game.level, game.players, id);
             } else {
@@ -175,6 +177,7 @@ impl Render {
                 }
             }
             self.hud(width);
+            self.timings.end(&self.gl);
         }
     }
 }

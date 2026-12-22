@@ -594,6 +594,13 @@ fn asset_headlights_follow_hinges_and_car_orientation() {
     for (index, asset) in ASSETS.iter().enumerate() {
         let file = gltf::Gltf::from_slice(asset.glb).unwrap();
         let mesh = Mesh::load(&file);
+        let glow = mesh
+            .lamps
+            .iter()
+            .find(|lamp| lamp.light.role == Role::Underglow)
+            .unwrap();
+        assert_eq!(glow.light.resolution, 0);
+        assert_eq!(glow.light.range, 2.);
         let tails: Vec<_> = mesh
             .lamps
             .iter()

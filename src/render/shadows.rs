@@ -120,12 +120,14 @@ impl Render {
                     g.enable(gl::POLYGON_OFFSET_FILL);
                     g.polygon_offset(1.5, 2.);
                     if self.shadows.sun_slots[id] == id {
+                        self.timings.begin(g, "Sun shadows");
                         let center = sun_center(c);
                         let sun_matrix = Mat4::orthographic_rh_gl(-44., 44., -44., 44., 0.1, 400.)
                             * Mat4::look_at_rh(center + sun * 200., center, up);
                         matrices[id] = sun_matrix.to_cols_array();
                         self.shadow_triangles += self.shadow_tile(id, sun_matrix, cars, None);
                     }
+                    self.timings.begin(g, "Lamp shadows");
                     for (i, l) in lights
                         .iter()
                         .enumerate()
@@ -141,6 +143,7 @@ impl Render {
                 }
             }
             if self.rig.reflections {
+                self.timings.begin(&self.gl, "Reflections");
                 for (n, other) in cars.iter().enumerate() {
                     if n != id && other.finish.is_none() {
                         self.ribbon(other, TINT[n], self.rig.model[n]);

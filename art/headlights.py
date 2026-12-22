@@ -87,8 +87,8 @@ def add_rear_and_glow(doc, binary):
         center = [sum(axis)/len(points) for axis in zip(*points)]
         center[2] -= .06
         attach("Tail."+side, "tail", center, -math.atan(.35), [1,.004,.008], 12, 8, .48, 1.14, 0)
-    attach("Underglow", "underglow", [0,-.28,-.7], -math.pi/2, [1,1,1], 5, 4,
-           math.radians(65), math.radians(84), 64)
+    attach("Underglow", "underglow", [0,-.28,-.7], -math.pi/2, [1,1,1], 5, 2.0,
+           math.radians(65), math.radians(84), 0)
 
 
 def save(path, doc, tail):
