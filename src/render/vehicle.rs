@@ -1,5 +1,6 @@
 // The GLB is static except for a handful of rigid parts. Bake the rest
 // transforms on load, then move the hinges in the vertex shader.
+use super::cluster::Light;
 use super::*;
 use glam::{Mat3, Vec4};
 use std::collections::BTreeMap;
@@ -47,13 +48,6 @@ pub(super) const EYE: Vec3 = vec3(-0.43, 0.56, -0.095);
 const PARTS: [&str; 9] = [
     "", "Door.L", "Door.R", "Lamp.L", "Lamp.R", "Steering", "Wing", "Needle.L", "Needle.R",
 ];
-const SLOTS: [&str; 5] = [
-    "albedoMap",
-    "normalMap",
-    "surfaceMap",
-    "aoMap",
-    "emissiveMap",
-];
 const STRIDE: usize = 23;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,15 +55,46 @@ struct Maps {
     glass: bool,
     images: [Option<usize>; 5],
 }
+struct Lamp {
+    part: usize,
+    light: Light,
+}
+impl Lamp {
+    fn placed(&self, base: Mat4, pivot: Vec3, deployment: f32) -> Light {
+        let pose = base
+            * hinge(
+                pivot,
+                if matches!(self.part, 3 | 4) {
+                    lamp_rotation(deployment)
+                } else {
+                    Quat::IDENTITY
+                },
+            );
+        let mut light = self.light;
+        light.position = pose.transform_point3(light.position);
+        light.direction = pose.transform_vector3(light.direction).normalize();
+        let t = ((deployment - 0.55) / 0.4).clamp(0., 1.);
+        light.intensity *= t * t * (3. - 2. * t);
+        light
+    }
+}
+fn lamp_rotation(open: f32) -> Quat {
+    Quat::from_rotation_x(open * -28f32.to_radians())
+}
+fn hinge(pivot: Vec3, rotation: Quat) -> Mat4 {
+    Mat4::from_translation(pivot) * Mat4::from_quat(rotation) * Mat4::from_translation(-pivot)
+}
 struct Mesh {
     vertices: Vec<f32>,
     groups: BTreeMap<Maps, Vec<u32>>,
     pivots: [Vec3; PARTS.len()],
+    lamps: Vec<Lamp>,
     found: [bool; PARTS.len()],
 }
 impl Mesh {
     fn load(file: &gltf::Gltf) -> Self {
         let mut result = Self {
+            lamps: vec![],
             vertices: vec![],
             groups: BTreeMap::new(),
             pivots: [Vec3::ZERO; PARTS.len()],
@@ -98,6 +123,26 @@ impl Mesh {
         } else {
             parent_part
         };
+        if let Some(source) = node.light() {
+            use gltf::khr_lights_punctual::Kind;
+            if let Kind::Spot {
+                inner_cone_angle,
+                outer_cone_angle,
+            } = source.kind()
+            {
+                self.lamps.push(Lamp {
+                    part,
+                    light: Light {
+                        position: world.transform_point3(Vec3::ZERO),
+                        direction: world.transform_vector3(Vec3::NEG_Z).normalize(),
+                        intensity: Vec3::from_array(source.color()) * source.intensity(),
+                        range: source.range().unwrap_or(cluster::FAR),
+                        inner: inner_cone_angle,
+                        outer: outer_cone_angle,
+                    },
+                });
+            }
+        }
         for child in node.children() {
             self.visit(child, world, part, bin);
         }
@@ -251,6 +296,7 @@ pub(super) struct Model {
     vao: gl::VertexArray,
     batches: Vec<Batch>,
     pivots: [Vec3; PARTS.len()],
+    lamps: Vec<Lamp>,
 }
 unsafe fn texture(g: &gl::Context, w: u32, h: u32, data: &[u8], srgb: bool) -> gl::Texture {
     let id = g.create_texture().unwrap();
@@ -276,7 +322,7 @@ unsafe fn texture(g: &gl::Context, w: u32, h: u32, data: &[u8], srgb: bool) -> g
     id
 }
 impl Model {
-    pub(super) unsafe fn load(g: &gl::Context, program: gl::Program, bytes: &[u8]) -> Self {
+    pub(super) unsafe fn load(g: &gl::Context, bytes: &[u8]) -> Self {
         let file = gltf::Gltf::from_slice(bytes).expect("invalid car GLB");
         let model = Mesh::load(&file);
         let data = file.blob.as_deref().unwrap();
@@ -312,9 +358,6 @@ impl Model {
             });
             indices.extend(triangles);
         }
-        for (i, name) in SLOTS.iter().enumerate() {
-            g.uniform_1_i32(g.get_uniform_location(program, name).as_ref(), i as i32 + 2);
-        }
         let vao = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(vao));
         for (target, bytes) in [
@@ -341,23 +384,60 @@ impl Model {
             vao,
             batches,
             pivots: model.pivots,
+            lamps: model.lamps,
         }
     }
 }
 impl Render {
+    pub(super) fn lights(&self, cars: &[Car], local: usize, studio: bool) -> Vec<Light> {
+        let mut lights = Vec::new();
+        for (id, c) in cars.iter().enumerate() {
+            if id != local && (studio || c.finish.is_some()) {
+                continue;
+            }
+            let base = car_matrix(c);
+            let model = &self.models[self.rig.model[id]];
+            for lamp in &model.lamps {
+                let light = lamp.placed(base, model.pivots[lamp.part], self.rig.lamps);
+                if light.intensity.length_squared() > 0. {
+                    lights.push(light);
+                }
+            }
+            if !studio {
+                let tint = TINT[id];
+                let color = vec3(
+                    (tint >> 16) as f32,
+                    ((tint >> 8) & 255) as f32,
+                    (tint & 255) as f32,
+                ) / 255.;
+                let mut glow =
+                    Light::point(base.transform_point3(vec3(0., -0.28, -0.7)), color * 5., 4.);
+                // The underbody casts down toward the deck, away from the interior.
+                glow.direction = base.transform_vector3(Vec3::NEG_Y);
+                glow.inner = 65f32.to_radians();
+                glow.outer = 84f32.to_radians();
+                lights.push(glow);
+            }
+        }
+        lights
+    }
     pub(super) unsafe fn draw_vehicle(&self, c: &Car, id: usize, probe: bool, glass: bool) {
         let g = &self.gl;
         let rig = &self.rig;
         let model = &self.models[rig.model[id]];
-        let loc = |n: &str| g.get_uniform_location(self.program, n);
-        g.uniform_1_i32(loc("mode").as_ref(), if probe { 8 } else { 7 });
+        let shader = if probe {
+            &self.programs.probe
+        } else {
+            &self.programs.vehicle
+        };
+        shader.bind(g);
         let base = car_matrix(c);
         let rotations = [
             Quat::IDENTITY,
             Quat::from_rotation_y(rig.doors[0] * 62f32.to_radians()),
             Quat::from_rotation_y(-rig.doors[1] * 62f32.to_radians()),
-            Quat::from_rotation_x(-rig.lamps * 28f32.to_radians()),
-            Quat::from_rotation_x(-rig.lamps * 28f32.to_radians()),
+            lamp_rotation(rig.lamps),
+            lamp_rotation(rig.lamps),
             Quat::from_rotation_z(-c.wheel * 0.54),
             Quat::from_rotation_x(c.flap * 19f32.to_radians()),
             Quat::from_rotation_z((130. - 260. * (c.speed() / 360.).min(1.)).to_radians()),
@@ -365,18 +445,14 @@ impl Render {
         ];
         let pose = std::array::from_fn::<_, { PARTS.len() }, _>(|i| {
             let pivot = model.pivots[i];
-            (base
-                * Mat4::from_translation(pivot)
-                * Mat4::from_quat(rotations[i])
-                * Mat4::from_translation(-pivot))
-            .to_cols_array()
+            (base * hinge(pivot, rotations[i])).to_cols_array()
         });
-        g.uniform_matrix_4_f32_slice(loc("pose[0]").as_ref(), false, pose.as_flattened());
+        g.uniform_matrix_4_f32_slice(shader.loc("pose[0]"), false, pose.as_flattened());
         let info = Vec4::new(id as f32, rig.lamps, c.thrust, c.speed().round());
-        g.uniform_4_f32_slice(loc("driver").as_ref(), &info.to_array());
-        g.uniform_1_i32(loc("finish").as_ref(), self.rig.paint[id] as i32);
+        g.uniform_4_f32_slice(shader.loc("driver"), &info.to_array());
+        g.uniform_1_i32(shader.loc("finish"), self.rig.paint[id] as i32);
         g.uniform_2_f32(
-            loc("signals").as_ref(),
+            shader.loc("signals"),
             c.braking as i32 as f32,
             (c.boost > 0.) as i32 as f32,
         );
@@ -435,5 +511,39 @@ fn blockouts_have_live_lights_paint_and_matching_trail_sockets() {
                 .clone()
                 .any(|v| Vec3::from_slice(v).distance(socket) < 0.19));
         }
+    }
+}
+
+#[test]
+fn asset_headlights_follow_hinges_and_car_orientation() {
+    let base = Mat4::from_rotation_translation(
+        Quat::from_rotation_z(std::f32::consts::PI),
+        vec3(4., 9., -10.),
+    );
+    for (index, asset) in ASSETS.iter().enumerate() {
+        let file = gltf::Gltf::from_slice(asset.glb).unwrap();
+        let mesh = Mesh::load(&file);
+        let popup = matches!(index, 0 | 2 | 4);
+        assert_eq!(mesh.lamps.len(), if popup { 2 } else { 4 });
+        let mut sum = 0.;
+        for lamp in mesh.lamps {
+            let pivot = mesh.pivots[lamp.part];
+            let off = lamp.placed(Mat4::IDENTITY, pivot, 0.);
+            let on = lamp.placed(Mat4::IDENTITY, pivot, 1.);
+            assert_eq!(off.intensity, Vec3::ZERO);
+            assert_eq!(on.position.y - off.position.y > 0.1, popup);
+            assert!(on.position.z > 1.9 && on.position.x.abs() > 0.4);
+            assert!(
+                (on.direction.y + 1f32.to_radians().sin()).abs() < 0.0001 && on.direction.z > 0.999
+            );
+            let inverted = lamp.placed(base, pivot, 1.);
+            assert!(inverted.direction.y > 0.);
+            assert!(inverted
+                .position
+                .abs_diff_eq(base.transform_point3(on.position), 0.0001));
+            assert!(on.inner < on.outer && on.range > 0.);
+            sum += on.intensity.z;
+        }
+        assert!((sum - 4800.).abs() < 0.01);
     }
 }

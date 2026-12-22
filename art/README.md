@@ -24,6 +24,10 @@ python3 art/verify.py
 3. The runtime export runs `tangents.py` to synthesize a perpendicular tangent at any vertex where a collapsed UV derivative leaves a zero vector. All other tangent directions and signs are preserved.
 4. `verify.py` reads the game file using Python's standard library. It checks packed maps, factors, indices, vertex attributes, pivots and animated rotations.
 
+## Headlights
+
+The Fastback and prototype exporters both run [headlights.py](headlights.py) on fresh GLBs. Each primitive with a material name beginning with `Headlight` gets a child spot at the forward edge of its bounds. Lens mesh rotations must be baked into the vertices before export. The spot shares its parent hinge and aims one degree down at full deployment. Each car has 4,800 cd of peak intensity split between its two or four emitters.
+
 ## Cockpit
 
 `cockpit.py` builds the dashboard, binnacle, centre stack, transmission tunnel, column and wheel. The curved brow and separate instrument recess draw on [Porsche’s 992 instrument layout](https://newsroom.porsche.com/en/2019/products/porsche-911-rev-counter-analogue-eight-generations-992-timeless-machine-valencia-16966.html). The audio and climate modules use a mix of preset keys, rotary dials and inset displays inspired by [this NSX cockpit](https://www.luxsport.com/galleria_images/203/203_p19_l.jpg) and [Porsche Classic audio controls](https://newsroom.porsche.com/en_US/products/porsche-classic-communication-management-infotainment-systems-classic-cars-22327.html). All labels and fittings are generated geometry. The radio and climate controls are decorative. The game drives the steering wheel, speedometer and boost gauge. The runtime lettering is oriented for the game's forward-facing camera.

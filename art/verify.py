@@ -47,7 +47,8 @@ for mat in d["materials"]:
         assert mat["occlusionTexture"]["index"] == p["metallicRoughnessTexture"]["index"]
 nodes = {n["name"] for n in d["nodes"]}
 moving = {"Door.L", "Door.R", "Lamp.L", "Lamp.R", "Wing", "Steering", "Needle.L", "Needle.R"}
-assert nodes == moving | {"Body"}
+assert nodes == moving | {"Body", "Headlamp.0", "Headlamp.1"}
+assert len(d["extensions"]["KHR_lights_punctual"]["lights"]) == 2
 animated = set()
 for animation in d["animations"]:
     for channel in animation["channels"]:

@@ -138,7 +138,7 @@ impl Render {
             }
             labels.push((transform.transform_point3(tip), label, color));
         }
-        self.draw(matrix, 3);
+        self.draw(matrix, program::Batch::Flat);
         for (p, label, color) in labels {
             let cx = p.x.clamp(x + 8., x + w - 8.);
             let y = p.y.clamp(207., 510.);

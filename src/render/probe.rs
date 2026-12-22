@@ -8,8 +8,7 @@ pub(super) struct Probe {
     framebuffer: gl::Framebuffer,
 }
 impl Probe {
-    pub(super) unsafe fn new(g: &gl::Context, program: gl::Program) -> Self {
-        g.uniform_1_i32(g.get_uniform_location(program, "probe").as_ref(), 1);
+    pub(super) unsafe fn new(g: &gl::Context) -> Self {
         g.enable(gl::TEXTURE_CUBE_MAP_SEAMLESS);
         g.active_texture(gl::TEXTURE1);
         let texture = g.create_texture().unwrap();
@@ -77,8 +76,6 @@ impl Render {
             bytemuck::cast_slice(&self.data),
             gl::STREAM_DRAW,
         );
-        let matrix = g.get_uniform_location(self.program, "matrix");
-        let mode = g.get_uniform_location(self.program, "mode");
         let projection = Mat4::perspective_rh_gl(std::f32::consts::FRAC_PI_2, 1., 0.08, 340.);
         let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
         for (face, (dir, up)) in [(x, -y), (-x, -y), (y, z), (-y, -z), (z, -y), (-z, -y)]
@@ -100,9 +97,9 @@ impl Render {
             g.disable(gl::BLEND);
             g.clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
             let view = projection * Mat4::look_at_rh(origin, origin + dir, up);
-            g.uniform_matrix_4_f32_slice(matrix.as_ref(), false, &view.to_cols_array());
-            g.uniform_1_i32(mode.as_ref(), 6);
+            self.programs.flat.matrix(g, view);
             g.draw_arrays(gl::TRIANGLES, 0, solid);
+            self.programs.probe.matrix(g, view);
             for (id, car) in cars.iter().enumerate() {
                 if id == local || car.finish.is_some() {
                     continue;
@@ -114,7 +111,7 @@ impl Render {
             g.enable(gl::BLEND);
             g.blend_func(gl::SRC_ALPHA, gl::ONE);
             g.depth_mask(false);
-            g.uniform_1_i32(mode.as_ref(), 4);
+            self.programs.trail.matrix(g, view);
             g.draw_arrays(gl::TRIANGLES, solid, (self.data.len() / 8) as i32 - solid);
         }
         g.depth_mask(true);
@@ -122,6 +119,8 @@ impl Render {
         g.bind_framebuffer(gl::FRAMEBUFFER, None);
         let [vx, vy, w, h] = viewport;
         g.viewport(vx, vy, w, h);
+        // Drawing a rival resets the active texture unit to zero.
+        g.active_texture(gl::TEXTURE1);
         g.bind_texture(gl::TEXTURE_CUBE_MAP, Some(self.probe.texture));
         g.generate_mipmap(gl::TEXTURE_CUBE_MAP);
         g.active_texture(gl::TEXTURE0);

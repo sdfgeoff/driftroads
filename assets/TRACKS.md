@@ -18,6 +18,8 @@ Each entry in [tracks.json](tracks.json) describes one point-to-point course. Ed
 }
 ```
 
+Set the optional `sky` field alongside `width` to a name from [skies.json](skies.json), such as `polar`. Courses without this field use `sunset`. See the [renderer guide](shaders/README.md) for preview options.
+
 ## Connecting pieces
 
 The list starts at the origin facing +Z. Each road piece begins at the previous exit and inherits its orientation. Coordinates are local metres in the order right, up, forward. Width is the distance from the centre to either edge. The game measures progress along the centreline, including gaps, so two sections can share a world position and have different race distances.

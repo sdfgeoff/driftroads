@@ -1,6 +1,7 @@
 """Rebuild the 06 Fastback Tuner in Blender 5.2. See README.md for CLI."""
 
 import bpy
+import runpy
 import sys
 import pathlib
 from mathutils import Vector as V, Quaternion
@@ -979,6 +980,8 @@ if game:
     if "maps" in args:
         exec((root / "art" / "tangents.py").read_text())
         complete_tangents(root / "assets" / "fastback.glb")
+    add_headlights = runpy.run_path(str(root / "art" / "headlights.py"))["add_headlights"]
+    add_headlights(root / "assets" / "fastback.glb" if "maps" in args else out / "preview.glb")
 # Product studio. All off-mesh objects are excluded from the game build.
 scene.render.engine = "CYCLES"
 scene.cycles.samples = 10 if "quick" in args else 32

@@ -2,9 +2,11 @@
 
 from pathlib import Path
 from math import copysign, sin, cos, pi, hypot
+import runpy
 import bpy
 import bmesh
 
+add_headlights = runpy.run_path(str(Path(__file__).with_name("headlights.py")))["add_headlights"]
 out = Path(__file__).resolve().parents[1] / "assets" / "placeholders"
 
 
@@ -557,3 +559,4 @@ for idx, (key, rgb, stations, cabin) in enumerate(cars):
         box("Light bar", 0, 0.117, -2.405, 2.076, 0.055, 0.049, red, 0.016)
     bpy.context.scene.name = key + " blockout"
     bpy.ops.export_scene.gltf(filepath=str(out / (key + ".glb")), export_format="GLB")
+    add_headlights(out / (key + ".glb"))

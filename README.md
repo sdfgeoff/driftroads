@@ -38,7 +38,7 @@ Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired b
 
 ## Vehicle rendering
 
-The [vertex shader](assets/shaders/scene.vert) and [fragment shader](assets/shaders/scene.frag) are embedded with `include_str!`, as is the track JSON. Models and fonts use `include_bytes!`. Rebuild after editing these files.
+The [renderer guide](assets/shaders/README.md) covers clustered forward lighting, reflections and changing the background. Run `DRIFTROADS_SKY=polar cargo run --release` to preview a second sky. Shader sources, tracks and sky presets use `include_str!`. Models and fonts use `include_bytes!`. Rebuild after editing these files.
 
 The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. It drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each viewport captures the track, buildings, nearby rivals and trails around its local car. All cars in that viewport share a 128-pixel-per-face capture.
 
@@ -66,6 +66,6 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 | Silent video | `--lineup`, `--tour` |
 | Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel` |
 
-Stills overwrite `target/preview.ppm`. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz mono float samples to `target/motor.f32`. Treat `target/` as disposable build output.
+Stills overwrite `target/preview.ppm`. Add `--lights-off` after a still option to check a scene without headlights. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz mono float samples to `target/motor.f32`. Treat `target/` as disposable build output.
 
 The bundled Chakra Petch Bold Italic font uses the [SIL Open Font License](assets/OFL.txt).

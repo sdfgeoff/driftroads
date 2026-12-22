@@ -70,6 +70,10 @@ impl Capture {
         if let Mode::Still(ref arg) = self.mode {
             let name = arg.as_str();
             r.rig.preview(name);
+            if std::env::args().skip(2).any(|a| a == "--lights-off") {
+                r.rig.toggle_lights();
+                r.rig.advance(1.);
+            }
             game.players = match name {
                 "--split" | "--cars2" => 2,
                 "--cars3" | "--three" => 3,

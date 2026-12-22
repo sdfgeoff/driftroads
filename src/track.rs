@@ -9,6 +9,8 @@ use std::{f32::consts::TAU, sync::LazyLock};
 struct Course {
     name: String,
     width: f32,
+    #[serde(default)]
+    sky: Option<String>,
     assets: Vec<Asset>,
 }
 #[derive(Deserialize)]
@@ -91,7 +93,22 @@ pub struct RoadSpan {
     pub finish: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sky {
+    pub zenith: [f32; 3],
+    pub horizon: [f32; 3],
+    pub sun: [f32; 3],
+    pub halo: [f32; 3],
+    pub lower: [f32; 3],
+    pub upper: [f32; 3],
+}
+static SKIES: LazyLock<std::collections::HashMap<String, Sky>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../assets/skies.json")).expect("invalid skies.json")
+});
+
 pub struct Track {
+    pub sky: &'static Sky,
     pub name: String,
     pub width: f32,
     pub gaps: Vec<(f32, f32)>,
@@ -104,12 +121,25 @@ pub struct Track {
 pub static TRACKS: LazyLock<Vec<Track>> = LazyLock::new(|| {
     let list: Vec<Course> =
         serde_json::from_str(include_str!("../assets/tracks.json")).expect("track asset list");
-    list.into_iter().map(Track::compile).collect()
+    let sky_override = std::env::var("DRIFTROADS_SKY").ok();
+    list.into_iter()
+        .map(|mut course| {
+            if sky_override.is_some() {
+                course.sky = sky_override.clone();
+            }
+            Track::compile(course)
+        })
+        .collect()
 });
 
 impl Track {
     fn compile(course: Course) -> Self {
+        let name = course.sky.as_deref().unwrap_or("sunset");
+        let sky = SKIES
+            .get(name)
+            .unwrap_or_else(|| panic!("Unknown sky {name} on {}", course.name));
         let mut t = Self {
+            sky,
             name: course.name,
             width: course.width,
             gaps: vec![],
@@ -362,6 +392,7 @@ mod tests {
     fn course(assets: Vec<Asset>) -> Track {
         Track::compile(Course {
             name: "test".into(),
+            sky: None,
             width: 8.,
             assets,
         })
