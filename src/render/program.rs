@@ -60,6 +60,10 @@ impl Program {
             (gl::FRAGMENT_SHADER, source.as_str()),
         ] {
             let s = g.create_shader(kind).unwrap();
+            #[cfg(target_os="emscripten")]
+            let es = src.replace("#version 330 core", "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp usampler2D;\nprecision highp sampler2DShadow;");
+            #[cfg(target_os = "emscripten")]
+            let src = es.as_str();
             g.shader_source(s, src);
             g.compile_shader(s);
             assert!(

@@ -1,5 +1,7 @@
 mod audio;
 mod benchmark;
+#[cfg(target_os = "emscripten")]
+mod browser;
 mod capture;
 mod pads;
 mod race;
@@ -104,8 +106,13 @@ fn main() -> Result<(), String> {
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
     let attr = video.gl_attr();
-    attr.set_context_profile(GLProfile::Core);
-    attr.set_context_version(3, 3);
+    if cfg!(target_os = "emscripten") {
+        attr.set_context_profile(GLProfile::GLES);
+        attr.set_context_version(3, 0);
+    } else {
+        attr.set_context_profile(GLProfile::Core);
+        attr.set_context_version(3, 3);
+    }
     attr.set_depth_size(24);
     let size = capture
         .as_ref()
@@ -160,7 +167,9 @@ fn main() -> Result<(), String> {
     }
     let mut last = Instant::now();
     let mut acc = 0.;
-    'game: loop {
+    let runtime = (sdl, video, _context);
+    let frame = move || -> Result<bool, String> {
+        let _keep_alive = &runtime;
         for e in events.poll_iter() {
             let e = pads.translate(
                 e,
@@ -173,7 +182,8 @@ fn main() -> Result<(), String> {
                     .rig
                     .navigate(&e, window.size(), &mut game.level, &mut game.players)
                 {
-                    Action::Quit => break 'game,
+                    Action::Quit if cfg!(target_os = "emscripten") => continue,
+                    Action::Quit => return Ok(false),
                     Action::None => continue,
                     Action::Start => {
                         game.start(&mut r);
@@ -182,7 +192,7 @@ fn main() -> Result<(), String> {
                 }
             }
             let key = match e {
-                Event::Quit { .. } => break 'game,
+                Event::Quit { .. } => return Ok(false),
                 Event::KeyDown {
                     keycode: Some(key),
                     repeat: false,
@@ -274,19 +284,24 @@ fn main() -> Result<(), String> {
         }
         let (w, h) = window.drawable_size();
         if w < 2 || h < 2 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            continue;
+            return Ok(true);
         }
 
         r.frame(&game, (w, h));
         if let Some(c) = &mut capture {
-            if c.write(&r, &game, (w, h))? {
-                break;
-            }
-            continue;
+            return Ok(!c.write(&r, &game, (w, h))?);
         }
         window.gl_swap_window();
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        Ok(true)
+    };
+    #[cfg(target_os = "emscripten")]
+    browser::run(Box::new(frame));
+    #[cfg(not(target_os = "emscripten"))]
+    {
+        let mut frame = frame;
+        while frame()? {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
     Ok(())
 }

@@ -9,6 +9,7 @@ pub(super) struct Probe {
 }
 impl Probe {
     pub(super) unsafe fn new(g: &gl::Context) -> Self {
+        #[cfg(not(target_os = "emscripten"))]
         g.enable(gl::TEXTURE_CUBE_MAP_SEAMLESS);
         g.active_texture(gl::TEXTURE1);
         let texture = g.create_texture().unwrap();

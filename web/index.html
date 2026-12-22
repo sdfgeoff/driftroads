@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driftroads 3D</title>
+<link rel="icon" href="data:,">
+<style>
+body { margin:0; background:#050817; color:#70ebff; font:italic bold 1.2rem system-ui; display:grid; height:100dvh; place-items:center; overflow:hidden }
+canvas { width:min(100vw,177.7778dvh); height:min(56.25vw,100dvh); outline:none }
+output { position:absolute; text-align:center; pointer-events:none }
+</style>
+<canvas id="canvas" width="1280" height="720" tabindex="0" aria-label="Driftroads 3D racing game"></canvas>
+<output>Loading Driftroads 3D…</output>
+<script>
+const canvas = document.querySelector('canvas'), message = document.querySelector('output');
+canvas.oncontextmenu = event => event.preventDefault();
+const failed = () => { message.textContent = 'Could not start Driftroads. Check WebGL 2 support and reload.' };
+window.addEventListener('error', failed);
+var Module = {canvas, onAbort: failed, onRuntimeInitialized() { canvas.focus(); message.textContent = ''; }};
+</script>
+<script src="driftroads3d.js" onerror="failed()"></script>
+</html>

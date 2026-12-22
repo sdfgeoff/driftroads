@@ -1,5 +1,7 @@
 # Driftroads 3D
 
+[Play in a WebGL 2 browser](https://sdfgeoff.github.io/driftroads/).
+
 Native arcade hover racing with Rust, glow, glam and SDL2. Requires Cargo, SDL2 development libraries and OpenGL 3.3 core. Run `cargo run --release`.
 
 Choose single-player against the CPU or two to four local players. Pick a course from the rotating 3D preview. Scroll the list with the mouse wheel, scrollbar, arrow keys or D-pad. Page Up and Page Down move eight places. Home and End jump to the first and last course. All drivers can select their cars and colours together with the controls below or click in their own panel. The last Ready starts the countdown. Changing a choice clears that player's ready state. Escape or right-click goes back.
@@ -61,7 +63,7 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 | --- | --- |
 | Menus | `--settings`, `--menu`, `--controls`, `--map`, `--vertigo`, `--orbital`, `--switchback`, `--barriers` |
 | Vehicle picker and inspection | `--cars`, `--cars2`, `--cars3`, `--cars4`, `--garage`, `--front`, `--interior`, `--console` |
-| Race | `--beam`, `--solo`, `--split`, `--three`, `--four`, `--gap`, `--obstacle`, `--driver`, `--loop`, `--inverted`, `--climb` |
+| Race | `--beam`, `--solo`, `--split`, `--three`, `--four`, `--gap`, `--obstacle`, `--impact`, `--driver`, `--loop`, `--inverted`, `--climb` |
 | Staged finishes | `--waiting`, `--results` |
 | Silent video | `--lineup`, `--tour` |
 | Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel` |
@@ -78,3 +80,9 @@ Run `cargo run --release -- --benchmark` for 1, 2 and 4 views on First Light wit
 The benchmark prints the OpenGL device, drawable size, sample count and mean course triangles submitted to the shadow atlas per frame. The triangle count excludes vehicles. It advances two physics steps per rendered frame, discards 30 warmup frames, then times 180 frames including simulation, UI and GPU completion via `glFinish`. It excludes display presentation, audio and input. Frame rate is the reciprocal of mean frame time. It measures this specific opening section, which keeps several detailed cars close together.
 
 For GPU pass timings run `cargo run --release -- --benchmark --passes`. OpenGL elapsed-time queries wrap each pass, with results read after GPU completion. Rows report mean milliseconds per frame, summed over all cars, lights and viewports for each named pass. Reflection timings include all six faces and mip generation. The shadow passes measure depth rendering. Shadow sampling is included in the materials that use it. View setup includes uploads, while CPU light binning is outside the GPU measurement. Queries can perturb scheduling, so compare whole-frame times using a separate run without `--passes`.
+
+### Browser build
+
+Install the Rust target with `rustup target add wasm32-unknown-emscripten` and activate Emscripten 4.0.23. With the SDK environment loaded, run `bash web/build.sh` then `python3 -m http.server --directory target/site 8000`. Open http://localhost:8000 in a WebGL 2 browser. Use a keyboard or gamepad. GitHub Actions publishes the files in `target/site` to Pages on pushes to `main`.
+
+Hitting a barricade destroys the car on impact. After 1.6 seconds it respawns stationary beyond the barricade. Driving off a ledge still sends the car tumbling. Use `cargo run --release -- --impact` to capture a barrier collision.

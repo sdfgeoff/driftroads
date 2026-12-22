@@ -271,7 +271,13 @@ impl Rig {
     }
     fn rows(&self) -> usize {
         match self.page {
-            Mode => 7,
+            Mode => {
+                if cfg!(target_os = "emscripten") {
+                    6
+                } else {
+                    7
+                }
+            }
             Settings => 3,
             Cars => 0,
             Map => TRACKS.len() + 1,

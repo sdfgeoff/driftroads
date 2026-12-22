@@ -43,7 +43,7 @@ impl Atlas {
             Some(depth),
             0,
         );
-        g.draw_buffer(gl::NONE);
+        g.draw_buffers(&[gl::NONE]);
         g.read_buffer(gl::NONE);
         assert_eq!(
             g.check_framebuffer_status(gl::FRAMEBUFFER),
