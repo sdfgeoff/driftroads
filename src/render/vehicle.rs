@@ -19,8 +19,8 @@ pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
         lods: &[],
         glb: include_bytes!("../../assets/fastback.glb"),
         paint: 0x9352dc,
-        engine: vec3(0.66, -0.194, -2.47),
-        tip: vec3(1.16, 0.64, -2.36),
+        engine: vec3(0.667, -0.211, -2.469),
+        tip: vec3(0.977, 0.679, -2.54),
     },
     Asset {
         lods: &[],
@@ -96,6 +96,9 @@ impl Lamp {
         }
         light
     }
+}
+fn wing_rotation(flap: f32) -> Quat {
+    Quat::from_rotation_x(flap * 19f32.to_radians())
 }
 fn lamp_rotation(open: f32) -> Quat {
     Quat::from_rotation_x(open * -28f32.to_radians())
@@ -331,6 +334,13 @@ pub(super) struct Models {
     levels: Vec<(f32, Model)>,
 }
 impl Models {
+    pub(super) fn wing_tip(&self, tip: Vec3, flap: f32) -> Vec3 {
+        let pivot = self.primary.pivots[6];
+        if pivot == Vec3::ZERO {
+            return tip;
+        }
+        pivot + wing_rotation(flap) * (tip - pivot)
+    }
     pub(super) unsafe fn load(g: &gl::Context, asset: &Asset) -> Self {
         assert!(asset.lods.windows(2).all(|w| w[0].0 < w[1].0));
         Self {
@@ -508,7 +518,7 @@ impl Render {
             lamp_rotation(rig.lamps),
             lamp_rotation(rig.lamps),
             Quat::from_rotation_z(-c.wheel * 0.54),
-            Quat::from_rotation_x(c.flap * 19f32.to_radians()),
+            wing_rotation(c.flap),
             Quat::from_rotation_z((130. - 260. * (c.speed() / 360.).min(1.)).to_radians()),
             Quat::from_rotation_z((130. - 260. * c.charge / 4.).to_radians()),
         ];
@@ -551,6 +561,12 @@ fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
     let glb = gltf::Gltf::from_slice(ASSETS[0].glb).unwrap();
     let model = Mesh::load(&glb);
     assert!(model.found[1..].iter().all(|v| *v));
+    for socket in [ASSETS[0].tip, ASSETS[0].engine] {
+        assert!(model
+            .vertices
+            .chunks_exact(STRIDE)
+            .any(|v| Vec3::from_slice(v).distance(socket) < 0.04));
+    }
     assert!(model.pivots[1].x < 0. && model.pivots[2].x > 0.);
     assert!(model.pivots[3].z > 1. && model.pivots[4].z > 1.);
     assert!(model.groups.keys().any(|g| g.glass));

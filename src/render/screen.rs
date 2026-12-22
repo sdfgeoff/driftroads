@@ -11,6 +11,10 @@ impl Render {
             self.gl
                 .clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
         }
+        if self.reference.is_some() {
+            self.view([0, 0, w as i32, h as i32], t, cars, 0, true);
+            return;
+        }
         let count = if (game.menu && self.rig.page != Page::Cars)
             || (!game.menu && (game.paused || game.finished))
         {

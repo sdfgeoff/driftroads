@@ -10,6 +10,8 @@ mod turntable;
 pub use garage::{viewport, Action, Page};
 pub const TINT: [u32; 4] = [CY, PK, GOLD, 0x91ff67];
 mod probe;
+mod reference;
+pub use reference::Reference;
 mod shadows;
 mod vehicle;
 use crate::race::*;
@@ -22,6 +24,7 @@ pub const WHITE: u32 = 0xe0faff;
 const GOLD: u32 = 0xffc145;
 pub struct Render {
     pub gl: gl::Context,
+    pub reference: Option<Reference>,
     pub timings: timing::Timings,
     pub shadow_triangles: usize,
     programs: program::Programs,
@@ -129,6 +132,7 @@ impl Render {
             glyphs,
             clusters: cluster::Clusters::new(&g),
             gl: g,
+            reference: None,
             programs,
             data: vec![],
         }
@@ -308,11 +312,17 @@ impl Render {
                 target += kick * 0.6;
             }
         }
+        if let Some(shot) = self.reference {
+            (eye, target, up, fov) = shot.camera(c);
+        }
         let follow = (drop / 5.).min(1.);
         target = target.lerp(c.p + local_up * 0.8, follow);
         let near = if cabin { 0.035 } else { 0.15 };
-        let projection = Mat4::from_scale(vec3(-1., 1., 1.))
+        let mut projection = Mat4::from_scale(vec3(-1., 1., 1.))
             * Mat4::perspective_rh_gl(fov, w as f32 / h as f32, near, cluster::FAR);
+        if let Some(shot) = self.reference {
+            shot.shift(&mut projection);
+        }
         let view = Mat4::look_at_rh(eye, target, up);
         let matrix = projection * view;
         self.timings.begin(&self.gl, "View setup");
@@ -491,8 +501,8 @@ impl Render {
                     let age = i as f32 / lifetime;
                     let rot = sample.rotation;
                     let origin = if wing {
-                        vehicle::ASSETS[model].tip * vec3(side, 1., 1.)
-                            + Vec3::Y * sample.flap * if model == 0 { 0.094 } else { 0. }
+                        self.models[model]
+                            .wing_tip(vehicle::ASSETS[model].tip * vec3(side, 1., 1.), sample.flap)
                     } else {
                         vehicle::ASSETS[model].engine * vec3(side, 1., 1.)
                     };

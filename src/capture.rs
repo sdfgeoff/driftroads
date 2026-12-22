@@ -2,7 +2,7 @@
 use crate::{
     audio, grid,
     race::*,
-    render::{Page, Render},
+    render::{Page, Reference, Render},
     Session,
 };
 use glow::HasContext;
@@ -34,6 +34,7 @@ impl Capture {
             return Ok(None);
         };
         let mode = match arg.as_str() {
+            name if Reference::shot(name).is_some() => Mode::Still(arg),
             "--tour" => Mode::Tour,
             "--lineup" => Mode::Lineup,
             "--reel" => Mode::Reel,
@@ -63,6 +64,13 @@ impl Capture {
             pixels: vec![],
         }))
     }
+    pub fn reference(&self) -> Option<Reference> {
+        if let Mode::Still(ref name) = self.mode {
+            Reference::shot(name)
+        } else {
+            None
+        }
+    }
     pub fn video(&self) -> bool {
         !matches!(self.mode, Mode::Still(_))
     }
@@ -70,6 +78,10 @@ impl Capture {
         if let Mode::Still(ref arg) = self.mode {
             let name = arg.as_str();
             r.rig.preview(name);
+            if let Some(shot) = self.reference() {
+                r.reference = Some(shot);
+                r.rig.lamps = shot.lamps as i32 as f32;
+            }
             if std::env::args().skip(2).any(|a| a == "--lights-off") {
                 r.rig.toggle_lights();
                 r.rig.advance(1.);

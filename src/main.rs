@@ -107,13 +107,14 @@ fn main() -> Result<(), String> {
     attr.set_context_profile(GLProfile::Core);
     attr.set_context_version(3, 3);
     attr.set_depth_size(24);
+    let size = capture
+        .as_ref()
+        .and_then(capture::Capture::reference)
+        .map(|shot| shot.size)
+        .unwrap_or(if reel { (960, 540) } else { (1280, 720) });
     let make_window = || {
         video
-            .window(
-                "Driftroads 3D",
-                if reel { 960 } else { 1280 },
-                if reel { 540 } else { 720 },
-            )
+            .window("Driftroads 3D", size.0, size.1)
             .opengl()
             .resizable()
             .position_centered()

@@ -4,7 +4,6 @@ part("Dash")
 leather = material("Upholstery.Slate", "2b2e3b", 0.03, 0.52)
 keymat = material("Switch.SoftTouch", "292a32", 0.13, 0.4)
 satin = material("Alloy.Satin", "88919f", 0.72, 0.33)
-thread = material("Stitch.Ice", "75939d", 0.02, 0.68)
 screen = material("Piano.Display", "041621", 0.34, 0.13)
 backlight = material("Dash.Legend", "bed0d7", 0.01, 0.35, 0.51)
 vfd = material("Dash.VFD", "46edfa", 0.01, 0.3, 1.1)
@@ -43,11 +42,6 @@ def label(text, p, h, mat=backlight, up=Y, n=-Z):
     verts, faces = outlines(text)
     a = up.cross(n).normalized() * (-1 if game else 1)
     mesh([p + (a * v.x + up * v.y) * h for v in verts], faces, mat, False, n)
-
-
-def stitching(path, mat=thread, width=0.0011, axis=Y):
-    for a, b in zip(path, path[1:]):
-        strip([a, mix(a, b, 0.6)], axis * width, mat)
 
 
 def dash_top(x):
@@ -117,7 +111,7 @@ for s in (-1, 1):
 # Thread follows the changing height of the curved instrument cowl.
 for row in (7, 9):
     path = [fascia(x, row) + xyz(0, 0.0017, -0.0015) for x in sample(-0.8, 0.8, 165 if game else 319)]
-    stitching(path, thread, axis=Z if row == 7 else Y)
+    stitching(path)
 tube([fascia(x, 17) - Z * 0.002 for x in stations], 0.0027, teal, 5)
 # Driver binnacle with a tapered leather hood, stepped instrument recess,
 # twin chronometer bezels and a shared OLED strip.
@@ -305,10 +299,10 @@ grid([[console(z, t) for t in sample(0, pi, 18)] for z in zs], leather, Y)
 for s in [-1, 1]:
     grid([[console(z, pi if s == -1 else 0), xyz(s * 0.134, -0.307, z)] for z in zs], trim, X * s)
     tube([console(z, 0.71 if s == 1 else pi - 0.71) for z in zs], 0.005, satin, 6)
-    tube([console(z, 0.92 if s == 1 else pi - 0.92) for z in zs], 0.0027, thread, 5)
+    stitching([console(z, 0.92 if s == 1 else pi - 0.92) for z in zs])
 box(xyz(0, 0.048, -0.317), (0.218, 0.112, 0.348), trim, 0.052, k=4)
 for s in (-1, 1):
-    stitching([xyz(s * 0.072, 0.103, z) for z in sample(-0.45, -0.171, 31)], thread, axis=X)
+    stitching([xyz(s * 0.072, 0.103, z) for z in sample(-0.45, -0.171, 31)])
 
 
 def boot(c, w, d, h, m):
@@ -319,14 +313,16 @@ def boot(c, w, d, h, m):
         rings.append(
             [
                 c
-                + xyz(w * cos(a) * r, h * t + 0.007 * sin(3 * a) * sin(pi * t), d * sin(a) * r - t * 0.029)
+                + xyz(
+                    w * cos(a) * r, h * t + 0.007 * sin(3 * a) * sin(pi * t), d * sin(a) * r - t * 0.029
+                )
                 for a in sample(0, tau, 18)
             ]
         )
     grid(rings, m)
     tube(rings[0][:-1], 0.005, satin, 6, True)
-    tube([row[2] for row in rings], 0.0018, thread, 5)
-    tube([row[10] for row in rings], 0.0018, thread, 5)
+    stitching([row[2] for row in rings])
+    stitching([row[10] for row in rings])
 
 
 gear = xyz(0.018, 0.046, 0.136)
@@ -409,7 +405,9 @@ for a in sample(0, tau, N):
     )
 grid(rows, trim)
 for t in [0, pi]:
-    tube([rim(t + a) + xyz(-0.014 * cos(t), 0, -0.01) for a in sample(-0.42, 0.49, 14)], 0.004, accent, 6)
+    tube(
+        [rim(t + a) + xyz(-0.014 * cos(t), 0, -0.01) for a in sample(-0.42, 0.49, 14)], 0.004, accent, 6
+    )
     ellipsoid(rim(t) + xyz(-0.019 * cos(t), 0.018, 0), (0.026, 0.043, 0.017), trim)
 for s in [-1, 1]:
     # Tapered spokes carry paired controls and detachable paddles.
@@ -420,7 +418,9 @@ for s in [-1, 1]:
             grid([[v, v + Z * 0.013] for v in outline + [outline[0]]], m)
 
     spoke([(0.039, 0.031, -0.013), (0.159, 0.016, 0.001), (0.157, -0.018, 0), (0.065, -0.04, -0.014)])
-    spoke([(0.055, -0.026, -0.011), (0.031, -0.024, -0.011), (0.012, -0.119, 0.019), (0.039, -0.12, 0.019)])
+    spoke(
+        [(0.055, -0.026, -0.011), (0.031, -0.024, -0.011), (0.012, -0.119, 0.019), (0.039, -0.12, 0.019)]
+    )
     box(p + xyz(s * 0.106, 0.0, -0.018), (0.064, 0.048, 0.02), gloss, 0.016, k=3)
     ring(p + xyz(s * 0.104, 0.001, -0.03), -Z, 0.018, 0.014, metal, 14)
     for i in [-1, 1]:
@@ -445,8 +445,8 @@ poly(shield(-0.047, 0.86), leather, -Z)
 tube(shield(-0.044, 0.97), 0.0017, black, 5, True)
 ring(p - Z * 0.048, -Z, 0.021, 0.018, satin, 20)
 label("06", p - Z * 0.049, 0.012, chrome)
-label("AIRBAG", p - Z * 0.048 - Y * 0.036, 0.004, thread)
+label("AIRBAG", p - Z * 0.048 - Y * 0.036, 0.004, satin)
 tube([rim(t) for t in sample(pi / 2 - 0.047, pi / 2 + 0.047, 4)], 0.020, cyan, 10)
 for a, b in [(0.15, 1.48), (1.66, 3.0), (3.3, 4.37), (5.07, 6.13)]:
     pts = [rim(t) - xyz(0.01 * cos(t), 0.01 * sin(t), 0.015) for t in sample(a, b, 22 if game else 42)]
-    stitching(pts, thread, 0.0012, X)
+    stitching(pts)

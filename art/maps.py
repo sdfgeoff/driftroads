@@ -23,7 +23,9 @@ except Exception:
     pass
 bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.mesh.select_all(action="SELECT")
-bpy.ops.uv.smart_project(angle_limit=radians(57), margin_method="ADD", island_margin=0.014, area_weight=0.5)
+bpy.ops.uv.smart_project(
+    angle_limit=radians(57), margin_method="ADD", island_margin=0.014, area_weight=0.5
+)
 bpy.ops.object.mode_set(mode="OBJECT")
 # Bake only still geometry as occluders at rest, blended windows transmit.
 ao = bpy.data.images.new("AO-Bake", width=N, height=N, alpha=False, float_buffer=True)
@@ -140,6 +142,7 @@ def write(name, array, space):
     return image
 
 
+exec((root / "art" / "seams.py").read_text())
 base_map = write("Albedo", np.stack([color, color, color], axis=-1), "sRGB")
 ao_channel = 0.46 + 0.54 * ndi.gaussian_filter(shade, 0.8)
 orm_map = write("ORM", np.stack([ao_channel, rough, metalness], axis=-1), "Non-Color")

@@ -103,7 +103,7 @@ upper = material("Paint.Periwinkle", "8c9cde", 0.72, 0.21)
 mid = material("Paint.Iris", "7658be", 0.68, 0.235)
 base = material("Paint.Ultraviolet", "552284", 0.65, 0.26)
 lip = material("Paint.Plum", "33154f", 0.55, 0.3)
-glass = material("Glass.Smoke", "1e3442", 0.21, 0.115, alpha=0.37)
+glass = material("Glass.Smoke", "1e3442", 0.21, 0.115, alpha=0.76)
 black = material("Rubber.Seals", "0b0e15", 0.09, 0.54)
 gloss = material("Piano.Black", "121424", 0.42, 0.19)
 carbon = material("Carbon", "252532", 0.41, 0.32)
@@ -126,6 +126,16 @@ warning = material("Dash.Scarlet", "ee2d49", 0.03, 0.42, 0.8)
 darkred = material("Optics.Crimson", "590924", 0.45, 0.16)
 # Keep related assemblies separate in the authoring file. Bake each rigid assembly in the game.
 parts = {}
+seams = []
+
+
+def stitching(path):
+    # Record the assembly while the path is still in vehicle coordinates.
+    # maps.py projects onto the UVs of the final, unwrapped upholstery.
+    owner = next(name for name, value in parts.items() if value is batch)
+    seams.append((owner, path))
+
+
 pivot = {"Steering": xyz(-0.43, 0.234, 0.265)}
 poses = {"Steering": (Z, -28)}
 for s, label in [(-1, "L"), (1, "R")]:
@@ -181,6 +191,8 @@ def basis(n):
 def tube(path, r, mat, res=6, loop=False):
     path = list(map(V, path))
     rows = []
+    if game and r < 0.015:
+        res = min(4, res)
     old = None
     for i, p in enumerate(path):
         n = (
@@ -223,19 +235,23 @@ def box(p, size, m, r=0, axis=Z, up=Y, k=1):
     p = V(p)
     if r > 0 and not game:
         k = max(k, 5)
-    elif r > 0.02:
-        k = max(k, 3)
+    elif game and r:
+        k = 2 if r > 0.014 else 1
     c = V(axis).normalized()
     a = V(up).cross(c).normalized()
     b = c.cross(a)
-    xy = capsule(w, h, r, k) if r else [(w / 2, h / 2), (-w / 2, h / 2), (-w / 2, -h / 2), (w / 2, -h / 2)]
+    xy = (
+        capsule(w, h, r, k)
+        if r
+        else [(w / 2, h / 2), (-w / 2, h / 2), (-w / 2, -h / 2), (w / 2, -h / 2)]
+    )
     n = len(xy)
     if r > 0.018 or (not game and min(size) > 0.017):
         bevel = min(0.008, d * 0.19, w * 0.12, h * 0.12)
         if r:
             bevel = min(bevel, r * 0.7)
         rows = []
-        for t in sample(0, pi / 2, 2 if game else 4):
+        for t in sample(0, pi / 2, 1 if game else 4):
             inset = bevel * (1 - cos(t))
             shape = (
                 capsule(w - 2 * inset, h - 2 * inset, r - inset, k)
@@ -282,43 +298,43 @@ def strip(path, width, mat):
 for side, x in [("L", -0.608), ("R", -0.252)]:
     pivot["Needle." + side] = xyz(x, 0.384, 0.529)
     poses["Needle." + side] = (Z, -114)
-pivot["Wing"] = xyz(0, 0.61, -2.07)
+pivot["Wing"] = xyz(0, 0.616, -2.34)
 poses["Wing"] = (X, 19)
 
 
 def width(z):
     return (
         1.10
-        + 0.135 * ramp(-0.28, -1.45, z)
-        - 0.092 * ramp(-1.94, -2.36, z)
+        + 0.144 * ramp(-0.12, -1.39, z)
+        - 0.045 * ramp(-1.94, -2.36, z)
         + 0.049 * ramp(0.54, 1.62, z)
-        - 0.135 * ramp(1.91, 2.44, z)
+        - 0.102 * ramp(1.91, 2.44, z)
     )
 
 
 def high(z):
     return (
         0.285
-        + 0.051 * ramp(-0.13, -1.2, z)
-        - 0.078 * ramp(-1.81, -2.36, z)
+        + 0.073 * ramp(-0.14, -1.18, z)
+        - 0.084 * ramp(-1.61, -2.36, z)
         - 0.207 * (max(0, z - 0.84) / 1.58) ** 2
     )
 
 
 def belt(z):
     return (
-        0.138
-        + 0.047 * ramp(-0.2, -1.38, z)
+        0.147
+        - 0.018 * ramp(-0.2, -1.38, z)
         - 0.032 * ramp(-1.95, -2.36, z)
-        - 0.142 * (max(0, z - 0.98) / 1.44) ** 2
+        - 0.126 * (max(0, z - 0.98) / 1.44) ** 2
     )
 
 
 def edge(z):
     return (
         0.29
-        + 0.027 * ramp(-0.3, -1.2, z)
-        - 0.058 * ramp(-1.7, -2.36, z)
+        + 0.066 * ramp(-0.29, -1.22, z)
+        - 0.087 * ramp(-1.52, -2.36, z)
         - 0.206 * (max(0, z - 0.90) / 1.52) ** 2
     )
 
@@ -327,6 +343,7 @@ def corner(z):
     return 0.847 - 0.031 * ramp(0.49, 1.2, z) - 0.034 * ramp(-1.12, -1.65, z)
 
 
+rear_join, front_join = -2.095, 2.22
 rear = -2.36
 front = 2.42
 aft = -1.62
@@ -341,21 +358,22 @@ def surface(z, t):
     h = high(z)
     if z > 1.82:
         h = max(h, b + 0.07)
-    # Wrap the parked bumper cross section around both corners.
-    w -= 0.082 * clamp((-2.09 - z) / 0.28) ** 3 + 0.044 * clamp((z - 2.28) / 0.145) ** 3
-    recess = 0.117 * ramp(-1.37, -0.92, z) * (1 - ramp(-0.78, 1.25, z))
+    recess = 0.118 * ramp(-1.29, -0.66, z) * (1 - ramp(-0.33, 1.37, z))
+    # The crease follows a continuous shoulder over the opening. Below
+    # it the quarter panel turns inwards towards a broad, inset sill.
+    taper = ramp(-1.52, -0.69, z) * ramp(1.43, -0.15, z)
     points = [
         (0, (corner(z), edge(z))),
         (0.18, (mix(corner(z), w, 0.34), h + 0.011)),
         (0.34, (mix(corner(z), w, 0.65), h - 0.002)),
         (0.48, (mix(corner(z), w, 0.88), h - 0.034)),
-        (0.59, (w - 0.012, b + 0.028)),
+        (0.59, (w - 0.009, b + 0.026)),
         (0.64, (w, b)),
-        (0.72, (w - 0.005, b - 0.065)),
-        (0.84, (w - 0.026 - recess, -0.174)),
-        (0.90, (w - 0.059 - recess, -0.25)),
-        (0.94, (w - 0.074, -0.286)),
-        (1, (w - 0.104, -0.327)),
+        (0.72, (w - 0.006 - 0.011 * taper, b - 0.075 - 0.018 * ramp(0.7, -0.82, z))),
+        (0.84, (w - 0.032 - recess, -0.174)),
+        (0.90, (w - 0.068 - recess, -0.25)),
+        (0.94, (w - 0.099 - recess * 0.65, -0.282)),
+        (1, (w - 0.148, -0.347 + 0.015 * ramp(-1.45, -0.3, z))),
     ]
     return xyz(hermite(t, [(q, p[0]) for q, p in points]), hermite(t, [(q, p[1]) for q, p in points]), z)
 
@@ -374,15 +392,15 @@ def roof(z):
         z,
         [
             (aft, 0.317),
-            (-1.31, 0.411),
-            (-0.63, 0.675),
-            (-0.41, 0.748),
-            (-0.23, 0.782),
-            (0.06, 0.785),
-            (0.27, 0.761),
-            (0.43, 0.71),
-            (0.57, 0.651),
-            (0.94, 0.407),
+            (-1.31, 0.420),
+            (-0.63, 0.592),
+            (-0.41, 0.641),
+            (-0.23, 0.671),
+            (0.06, 0.691),
+            (0.27, 0.682),
+            (0.43, 0.653),
+            (0.57, 0.607),
+            (0.94, 0.412),
             (fore, 0.29),
         ],
     )
@@ -396,62 +414,102 @@ def cabin(z, u=1):
         1.0 - fade
     )
     return xyz(
-        s * (corner(z) - 0.39 * crown) * u, edge(z) + crown + mix(0.027, 0.053, fade) * (1 - u**2), z
+        s * (corner(z) - 0.49 * crown) * u, edge(z) + crown + mix(0.027, 0.056, fade) * (1 - u**2), z
     )
 
 
 def window(z, t):
     bow = 0.044 * ramp(aft, -0.68, z) * ramp(fore, 0.36, z)
+    # Bow the rear quarter light into a rounded point and rake the B pillar.
+    z += 0.12 * (2 * t - 1) ** 2 * ramp(aft, -1.0, z) * ramp(d0, -1.0, z)
+    z -= 0.098 * t * ramp(-1.0, d0, z) * ramp(d1, d0, z)
     return side(z, 0).lerp(cabin(z), t) + X * s * bow * sin(t * pi)
+
+
+def skin_steps():
+    ts = [0, 0.18, 0.34, 0.48, 0.59, 0.64, 0.72, 0.84, 0.90, 0.94, 1]
+    return [x for t, u in zip(ts, ts[1:]) for x in sample(t, u, 2 if game else 5)[:-1]] + [ts[-1]]
 
 
 def body_range(a, b, count, door=False):
     zs = sample(a, b, count * quality)
-    for z in (-2.356, -2.34, -2.324, -2.3, -2.282, 2.362, 2.38, 2.394, 2.411, 2.418):
-        if a < z < b:
-            zs.append(z)
-    zs.sort()
-    for start, end, mat in [
-        (0, 0.48, upper),
-        (0.48, 0.64, mid),
-        (0.64, 0.9, base),
-        (0.90, 0.94, lip),
-        (0.94, 1, carbon),
-    ]:
-        ts = [i for i in [0, 0.18, 0.34, 0.48, 0.59, 0.64, 0.72, 0.84, 0.90, 0.94, 1] if start <= i <= end]
-        ts = [x for t, u in zip(ts, ts[1:]) for x in sample(t, u, 2 if game else 5)[:-1]] + [ts[-1]]
+    # Leave the last stretch of each flank to the wraparound surface.
+    join = rear_join if a == rear else front_join if b == front else None
+    if join == front_join:
+        zs = sample(join, b, quality * 4)
+    elif join == rear_join:
+        zs = sample(a, join, quality * 4) + sample(join, b, quality * 3)[1:]
+    for start, end, mat in (
+        []
+        if join == front_join
+        else [
+            (0, 0.48, upper),
+            (0.48, 0.64, mid),
+            (0.64, 0.9, base),
+            (0.90, 0.94, lip),
+            (0.94, 1, carbon),
+        ]
+    ):
+        ts = [t for t in skin_steps() if start <= t <= end]
         if a == aft and start == 0.64:
-            # Boundaries shared by the fender skin and the intake throat.
+            # The arch rolls into the opening over dedicated longitudinal
+            # edge loops. The inner vanes sit on a shallow inclined plane.
             def cut(t):
-                u = (t - 0.64) / 0.26
-                return -1.03 - 0.418 * u, -0.685 + 0.111 * u
+                u = clamp((t - 0.711) / 0.189)
+                return (-1.067 - 0.412 * u + 0.088 * ramp(0.20, 0, u), -0.752 + 0.176 * u)
 
-            for k, end_z in enumerate((a, b)):
-                grid(
-                    [[side(mix(end_z, cut(t)[k], f), t) for f in sample(0, 1, quality * 4)] for t in ts],
-                    mat,
-                    s * X,
-                )
-            for t in ts[:: len(ts) - 1]:
-                grid(
-                    [[side(z, t), side(z, t) - s * X * 0.094] for z in sample(*cut(t), 12)],
-                    lip,
-                    Y if t > 0.8 else -Y,
-                )
-            for k in (0, 1):
-                grid(
-                    [[side(cut(t)[k], t), side(cut(t)[k], t) - s * X * 0.094] for t in ts],
-                    lip,
-                    Z if k == 0 else -Z,
-                )
-            grid([[side(z, t) - s * X * 0.092 for z in sample(*cut(t), 12)] for t in ts], black, s * X)
+            def arch(t, offset=0.0):
+                z = cut(t)[0] - offset
+                lift = 0.036 * ramp(0.64, 0.71, t) * ramp(0.9, 0.85, t)
+                return side(z, t) + s * X * lift * ramp(min(0.41, cut(t)[0] - a), 0.023, offset)
+
+            # Skin above the slot, across to the door.
+            ts = [0.64, 0.673, 0.692, 0.711, 0.721, 0.742, 0.773, 0.807, 0.84, 0.868, 0.89, 0.90]
+
+            def outside(t):
+                root = cut(t)[0]
+                distances = sample(root - a, 0, 10 if game else 20)
+                return [arch(t, d) for d in distances]
+
+            grid([outside(t) for t in ts], mat, s * X)
+            # A turned lip leads from the diagonal inlet edge onto the belt.
+            grid(
+                [
+                    [
+                        arch(t, d) + s * X * lift
+                        for d, lift in [(0.06, 0.002), (0.019, 0.011), (0.0, 0.002)]
+                    ]
+                    for t in ts[2:]
+                ],
+                mid,
+                s * X,
+            )
+            grid([[side(z, t) for z in sample(cut(t)[1], b, 6)] for t in ts], mat, s * X)
+            grid(
+                [[mix(arch(t), side(cut(t)[1], t), u) for u in sample(0, 1, 5)] for t in ts[:4]],
+                mat,
+                s * X,
+            )
+
+            def inlet(t, u):
+                return mix(arch(t), side(cut(t)[1], t), u)
+
+            def throat(t, u):
+                v = inlet(t, u)
+                return xyz(s * (1.048 - 0.074 * u), v.y, v.z + 0.009)
+
+            for u in [0, 1]:
+                grid([[inlet(t, u), throat(t, u)] for t in ts[3:]], lip, Z if u == 0 else -Z)
+            for t in [0.711, 0.9]:
+                grid([[inlet(t, u), throat(t, u)] for u in sample(0, 1, 8)], lip, Y if t > 0.8 else -Y)
+            grid([[throat(t, u) for u in (0, 1)] for t in ts[3:]], black, s * X)
             for j in range(7):
-                t = 0.677 + 0.031 * j
-                path = [side(z, t) - s * X * 0.033 for z in sample(*cut(t), 12)]
-                strip(path, -s * X * 0.052 + Y * 0.009, carbon)
-                strip(path, Y * 0.005, teal if j % 2 == 0 else metal)
+                t = 0.725 + 0.025 * j
+                path = [throat(t, u) + s * X * 0.025 for u in [0, 1]]
+                strip(path, -s * X * 0.032 + Y * 0.008, carbon)
+                strip(path, Y * 0.007, teal if j % 2 == 0 else metal)
         else:
-            grid([[side(z, t) for t in ts] for z in zs], mat, s * X + Y * 0.38)
+            grid([[side(z, t) for t in ts] for z in zs if z >= rear_join], mat, s * X + Y * 0.38)
     if door:
         for z, n in [(a, -Z), (b, Z)]:
             ts = [0, 0.18, 0.34, 0.48, 0.59, 0.64, 0.72, 0.84, 0.9, 0.94, 1]
@@ -459,7 +517,8 @@ def body_range(a, b, count, door=False):
         grid([[side(z, 1), xyz(s * 0.826, -0.32, z)] for z in zs], carbon, -Y)
         grid([[side(z, 0), xyz(s * 0.826, 0.255, z)] for z in zs], trim, Y)
     else:
-        grid([[side(z, 1), xyz(0, -0.35, z)] for z in zs], carbon, -Y)
+        if join != front_join:
+            grid([[side(z, 1), xyz(0, -0.35, z)] for z in zs if z >= rear_join], carbon, -Y)
     if b <= aft or a >= fore:
         for j, chunk in enumerate([sample(0, 0.595, 4), sample(0.595, 0.92, 3), sample(0.92, 1.0, 1)]):
             if j == 1 and a > 1.76 and b < 2.24:
@@ -479,11 +538,11 @@ def livery(points, mat):
         if lo >= hi:
             continue
         part(group)
-        path = sorted(set(sample(lo, hi, 12 * quality) + [z for z, _, _ in points if lo < z < hi]))
+        path = sorted(set(sample(lo, hi, 10 if game else 32) + [z for z, _, _ in points if lo < z < hi]))
         rows = []
         for z in path:
             t1, t2 = [linear(z, [(p[0], p[i]) for p in points]) for i in [1, 2]]
-            rows.append([side(z, t) + s * X * 0.004 for t in sample(t1, t2, 3)])
+            rows.append([side(z, t) + s * X * 0.004 for t in sample(t1, t2, 2 if game else 3)])
         grid(rows, mat, X * s)
 
 
@@ -496,7 +555,7 @@ for s, lab in [(-1, "L"), (1, "R")]:
         (d1 + 0.007, fore, 2),
         (fore, 1.77, 6),
         (1.77, 2.22, 6),
-        (2.22, front, 4),
+        (front_join, front, 4),
     ]:
         body_range(a, b, n)
     for z, dirn in [(d0, Z), (d1, -Z)]:
@@ -510,27 +569,22 @@ for s, lab in [(-1, "L"), (1, "R")]:
             False,
         )
     strip([xyz(s * 0.945, -0.329, d0), xyz(s * 0.945, -0.329, d1)], X * s * -0.163, carbon)
-    strip([xyz(s * 0.968, -0.33, -1.18), xyz(s * 0.968, -0.33, 1.47)], X * s * -0.046, jet)
+    strip([xyz(s * 0.895, -0.336, -1.18), xyz(s * 0.895, -0.336, 1.47)], X * s * -0.046, jet)
 
-    # Side shroud bolts and a shut line at the tail return.
-    def offset_panel(z, t):
-        pos = side(z, t)
-        dr = (side(z, t - 0.001) - side(z, t + 0.001)).normalized()
-        return pos + xyz(dr.y, -dr.x, 0) * s * 0.003
-
-    path = [deck(-2.163, corner(-2.163) * u) + Y * 0.002 for u in sample(0, 1, 19)]
-    path.extend([offset_panel(-2.163 - 0.055 * t, t) for t in sample(0.005, 0.946, 28)])
-    tube(path, 0.0026, gloss, 6)
-    for t in [0.29, 0.46, 0.61, 0.76, 0.84]:
-        p = offset_panel(-2.102, t)
-        n = xyz(s * t, t - 0.76 if t > 0.76 else (0.74 - t), 0).normalized()
-        ring(p + n * 0.005, n, 0.011, 0, chrome, 8)
-        ring(p + n * 0.006, n, 0.006, 0, black, 6)
     tube([deck(z, corner(z) * 0.584) + Y * 0.003 for z in sample(1.17, 2.38, 26)], 0.0035, black, 5)
     part("Greenhouse")
-    for a, b, m in [(aft, -1.36, upper), (-1.36, -0.54, glass), (-0.54, 0.43, upper), (0.43, fore, glass)]:
+    for a, b, m in [
+        (aft, -1.36, upper),
+        (-1.36, -0.54, glass),
+        (-0.54, 0.43, upper),
+        (0.43, fore, glass),
+    ]:
         zs = sample(a, b, 10 * quality)
-        for u, v, col in [(0, 0.89, m), (0.89, 0.925, gloss if m == glass else upper), (0.925, 1.0, upper)]:
+        for u, v, col in [
+            (0, 0.89, m),
+            (0.89, 0.925, gloss if m == glass else upper),
+            (0.925, 1.0, upper),
+        ]:
             grid(
                 [[cabin(z, t) for t in sample(u, v, (6 if game else 16) if u == 0 else 2)] for z in zs],
                 col,
@@ -545,14 +599,21 @@ for s, lab in [(-1, "L"), (1, "R")]:
         grid([[v, v - Y * 0.034] for v in bezier], lip, -Z if z == aft else Z)
     for z in [-1.36, -0.54, 0.43]:
         tube([cabin(z, t) for t in sample(0, 0.91, 9)], 0.012, gloss)
-    for a, b in [(aft, -1.28), (-1.28, d0 - 0.007), (d0 + 0.007, d1 - 0.007), (d1 + 0.007, fore)]:
+    for a, b in [(aft, -1.00), (-1.00, d0 - 0.007), (d0 + 0.007, d1 - 0.007), (d1 + 0.007, fore)]:
         isdoor = a > d0 and b < d1
         part(doorname if isdoor else "Greenhouse")
         zs = sample(a, b, 12 * quality)
         for lo, hi, m in [(0, 0.075, black), (0.075, 0.91, glass), (0.91, 1.0, gloss)]:
             if a == aft or b == fore:
                 m = upper
-            grid([[window(z, t) for t in sample(lo, hi, 6 if game else 12)] for z in zs], m, X * s)
+            grid(
+                [
+                    [window(z, t) for t in sample(lo, hi, (3 if m == glass else 1) if game else 12)]
+                    for z in zs
+                ],
+                m,
+                X * s,
+            )
         tube([window(z, 0.968) for z in zs], 0.009, metal, 8)
         tube([window(z, 0) for z in zs], 0.014, gloss)
         for z in [a, b]:
@@ -575,11 +636,62 @@ for s, lab in [(-1, "L"), (1, "R")]:
         (0.012, upper, 0.178, 0.027),
     ]:
         box(side(-0.236, 0.524) + s * X * (0.008 + offset), (w, h, 0.019), mat, 0.011, s * X, k=2)
-    # Floating mirror, shell, reflector.
-    tube([window(0.806, 0.054), xyz(s * 1.024, 0.354, 0.776), xyz(s * 1.111, 0.41, 0.755)], 0.033, gloss, 8)
-    ellipsoid(xyz(s * 1.126, 0.431, 0.768), (0.142, 0.073, 0.098), gloss)
-    box(xyz(s * 1.126, 0.428, 0.714), (0.218, 0.094, 0.025), chrome, 0.036, -Z, k=3)
-    strip([xyz(s * 1.04, 0.43, 0.852), xyz(s * 1.207, 0.43, 0.852)], Y * 0.014, white)
+    # Tapered stalk and asymmetric D-section mirror pod. The lens sits
+    # behind the rim, with a swept painted cap over the black substrate.
+    anchor = window(0.793, 0.038)
+    foot = xyz(s * 1.064, 0.331, 0.766)
+    box(foot, (0.127, 0.043, 0.124), gloss, 0.018)
+    grid(
+        [
+            [
+                mix(anchor, foot, u) + xyz(0, dy, dz) * (1 - 0.38 * u)
+                for dy, dz in [
+                    (-0.015, -0.054),
+                    (0.019, -0.021),
+                    (0.014, 0.059),
+                    (-0.015, 0.064),
+                    (-0.015, -0.054),
+                ]
+            ]
+            for u in (0, 1)
+        ],
+        gloss,
+        smooth=False,
+    )
+    outline = [
+        (-0.141, -0.029),
+        (-0.122, -0.047),
+        (0.068, -0.05),
+        (0.124, -0.027),
+        (0.147, 0.013),
+        (0.135, 0.056),
+        (0.109, 0.076),
+        (0.064, 0.072),
+        (-0.079, 0.044),
+        (-0.136, 0.014),
+        (-0.141, -0.029),
+    ]
+
+    def mirror_loop(z, scale, dx=0, dy=0):
+        return [
+            xyz(s * (1.117 + dx + x * scale), 0.399 + dy + y * scale, z - 0.20 * x * scale)
+            for x, y in outline
+        ]
+
+    rim = mirror_loop(0.697, 1)
+    glass_edge = mirror_loop(0.703, 0.85)
+    grid([glass_edge, rim, mirror_loop(0.742, 1.03)], gloss)
+    poly(glass_edge[:-1], chrome, -Z)
+    rows = [
+        mirror_loop(0.742, 1.03),
+        mirror_loop(0.79, 0.93, -0.012),
+        mirror_loop(0.852, 0.56, -0.041, -0.004),
+        mirror_loop(0.883, 0.18, -0.071, -0.012),
+    ]
+    grid([row[:5] for row in rows], lip)
+    grid([row[4:10] for row in rows], upper)
+    grid([row[9:] for row in rows], lip)
+    poly(rows[-1][:-1], lip, Z)
     # Finished inner door card.
     box(xyz(s * 0.836, -0.019, 0.298), (1.431, 0.545, 0.074), trim, 0.045, -s * X, k=2)
     box(xyz(s * 0.787, 0.071, 0.298), (1.31, 0.202, 0.048), seat, 0.052, -s * X, k=2)
@@ -598,7 +710,9 @@ for s, lab in [(-1, "L"), (1, "R")]:
             Y * 0.008,
             carbon,
         )
-    livery([(-0.56, 0.864, 0.865), (-0.22, 0.785, 0.854), (0.18, 0.776, 0.825), (0.91, 0.703, 0.704)], pink)
+    livery(
+        [(-0.56, 0.864, 0.865), (-0.22, 0.785, 0.854), (0.18, 0.776, 0.825), (0.91, 0.703, 0.704)], pink
+    )
     livery([(-0.42, 0.785, 0.786), (0.24, 0.742, 0.79), (0.91, 0.703, 0.704)], pink)
     livery([(-0.315, 0.882, 0.883), (0.304, 0.838, 0.877), (1.84, 0.717, 0.718)], cyan)
     livery([(0.01, 0.89, 0.891), (0.59, 0.838, 0.874), (1.18, 0.803, 0.804)], cyan)
@@ -625,52 +739,95 @@ for s, lab in [(-1, "L"), (1, "R")]:
             if nose
             else [
                 (0, 0.259, 0.008, 0.81, upper),
-                (0.29, 0.229, 0.038, 0.913, mid),
-                (0.413, 0.207, 0.029, 0.972, lip),
-                (0.51, 0.182, -0.009, 0.979, gloss),
-                (0.65, -0.039, -0.01, 0.989, gloss),
-                (0.69, -0.063, 0.042, 1.021, base),
-                (0.73, -0.088, 0.138, 1.025, mid),
-                (0.76, -0.108, 0.139, 1.025, base),
-                (0.80, -0.127, 0.056, 1.008, lip),
-                (0.86, -0.163, 0.011, 0.997, carbon),
-                (0.94, -0.282, 0.019, 0.965, black),
+                (0.29, 0.245, 0.037, 0.920, mid),
+                (0.413, 0.207, 0.033, 0.957, lip),
+                (0.51, 0.182, 0.008, 0.961, gloss),
+                (0.65, -0.039, 0.008, 0.965, gloss),
+                (0.69, -0.077, 0.068, 1.010, base),
+                (0.73, -0.088, 0.124, 1.045, mid),
+                (0.76, -0.108, 0.125, 1.045, base),
+                (0.80, -0.127, 0.091, 1.034, lip),
+                (0.86, -0.163, 0.043, 1.013, carbon),
+                (0.94, -0.282, 0.036, 0.980, black),
                 (1, -0.327, 0.006, 0.936, carbon),
             ]
         )
+        # Sweep from the face to the flank, following the tangent at
+        # each end. The top boundary shares the deck edge exactly.
+        join = front_join if nose else rear_join
+        count = 8 if game else 16
+        ends = []
         prev = None
         for i, (t, y, d, w, m) in enumerate(sections):
-            outer = side(z, t)
-            if i == 0:
-                t = 0.34 if nose else 0.10
             line = []
-            for u in sample(0, 1, 24 if game else 48):
+            for u in sample(0, 1, 14 if game else 48):
                 p = xyz(s * w * u, y, z + n.z * (d - 0.022 * u**6))
                 if i == 0:
                     p = deck(z, corner(z) * u)
                 elif nose and 0.6 <= t <= 0.89:
                     p.y += 0.011 * u * u
-                elif not nose and 0.68 <= t <= 0.80:
-                    p.y += 0.052 * ramp(0.21, 0.48, u)
+                elif not nose and 0.65 <= t <= 0.80:
+                    p.y += (0.021 if t == 0.65 else 0.052) * ramp(0.21, 0.48, u)
                 line.append(p)
-            if i == 0:
-                line.extend([side(z, t * v) for v in sample(0, 1, 10)[1:]])
-            else:
-                inner = line[-1]
-                for v in sample(0, 1, 10)[1:]:
-                    point = mix(inner, outer, v)
-                    point.z = mix(inner.z, outer.z, v * v)
-                    if nose and 0.65 < t < 0.9:
-                        point.z += 0.051 * sin(pi * v)
-                    line.append(point)
             if prev:
-                if not nose and 0.4 < t < 0.72:
-                    grid([prev[:-10], line[:-10]], m, n)
-                    grid([prev[-11:], line[-11:]], base, n + s * X)
-                else:
-                    grid([prev, line], m, n + s * X * 0.21)
+                grid([prev, line], m, n)
             prev = line
-        grid([prev, [xyz(v.x, -0.342, z - n.z * 0.036) for v in prev]], carbon, -Y)
+            ends.append(line[-1])
+
+        # Match the brow, widest point and lower lip to their respective
+        # flank loops. Interpolate along chords so the joins stay closed.
+        stations = (
+            [0, 0.34, 0.64, 0.68, 0.72, 0.78, 0.87, 0.9, 0.94, 1]
+            if nose
+            else [0, 0.34, 0.48, 0.59, 0.64, 0.68, 0.72, 0.78, 0.84, 0.87, 0.94, 1]
+        )
+        # Align every face edge with a sampled longitudinal loop.
+        loops = skin_steps()
+        keys = [(min(loops, key=lambda u: abs(u - t)), p) for t, p in zip(stations, ends)]
+        assert len(set(t for t, _ in keys)) == len(keys)
+
+        def wrap(t):
+            if t == 0:
+                return [side(q, 0) for q in sample(z, join, count)]
+            a = linear(t, keys)
+            b = side(join, t)
+            tangent = (side(join - n.z * 0.01, t) - b).normalized()
+            h = a + (s * X - n * 0.12) * abs(b.x - a.x) * 0.72
+            k = b - tangent * abs(b.z - a.z) * 0.58
+            return [
+                a * (1 - u) ** 3 + h * (3 * u * (1 - u) ** 2) + k * (3 * u * u * (1 - u)) + b * u**3
+                for u in sample(0, 1, count)
+            ]
+
+        # Fair transverse sections without touching either boundary or
+        # its first tangent row. Preserve the ridge below the rear lamps.
+        net = [wrap(t) for t in loops]
+        for iteration in range(4 if game else 12):
+            smooth = [row[:] for row in net]
+            for i, t in enumerate(loops[1:-1], 1):
+                if 0.70 <= t <= 0.74:
+                    continue
+                for j in range(2, count - 1):
+                    a, p, b = (net[k][j] for k in (i - 1, i, i + 1))
+                    u = (p - a).length / max((p - a).length + (b - p).length, 1e-6)
+                    smooth[i][j] = mix(p, mix(a, b, u), 0.63)
+            net = smooth
+        for lo, hi, paint in [
+            (0, 0.48, upper),
+            (0.48, 0.64, mid),
+            (0.64, 0.90, base),
+            (0.90, 0.94, lip),
+            (0.94, 1, carbon),
+        ]:
+            grid([row for t, row in zip(loops, net) if lo <= t <= hi], paint, n + s * X + Y * 0.3)
+        bottom = prev + wrap(1)[1:]
+        mesh(
+            bottom + [xyz(0, -0.35, join)],
+            [(i, i + 1, len(bottom)) for i in range(len(bottom) - 1)],
+            carbon,
+            False,
+            -Y,
+        )
     part("Tail")
     for j in range(8):
         y = -0.017 + 0.026 * j
@@ -692,62 +849,46 @@ for s, lab in [(-1, "L"), (1, "R")]:
     # Rolled carbon outlet surrounds continue back into the diffuser.
     rows = []
     for w, h, depth in [
-        (0.775, 0.291, 0.021),
-        (0.756, 0.283, 0.067),
-        (0.735, 0.273, 0.082),
-        (0.708, 0.254, 0.081),
-        (0.675, 0.236, 0.046),
+        (0.81, 0.314, -0.043),
+        (0.79, 0.299, 0.068),
+        (0.749, 0.282, 0.104),
+        (0.708, 0.254, 0.098),
+        (0.675, 0.236, 0.023),
     ]:
         row = [
-            xyz(s * (0.653 + x), -0.196 + y, rear - depth) for x, y in capsule(w, h, 0.49 * h, quality * 4)
+            xyz(s * (0.636 + x), -0.196 + y, rear - depth + 0.041 * ramp(0.205, 0.41, x))
+            for x, y in capsule(w, h, 0.49 * h, quality * 4)
         ]
         rows.append(row + [row[0]])
     grid(rows[:3], carbon)
-    grid(rows[2:4], metal)
+    grid(rows[2:4], carbon)
     grid(rows[3:], gloss)
     poly(rows[-1][:-1], black, -Z)
-    for x in [0.535, 0.782]:
-        p = xyz(s * x, -0.194, -2.467)
+    for x in [0.521, 0.753]:
+        p = xyz(s * x, -0.194, -2.482)
         for a, b, d, h, mat in [
-            (0.124, 0.116, 0.084, 0.002, metal),
-            (0.116, 0.106, 0.002, 0, bronze),
-            (0.106, 0.102, 0, 0.056, gloss),
-            (0.102, 0.087, 0.042, 0.043, teal),
-            (0.087, 0, 0.044, 0.044, black),
+            (0.109, 0.103, 0.090, 0.002, metal),
+            (0.103, 0.099, 0.002, 0, bronze),
+            (0.099, 0.093, 0, 0.070, gloss),
+            (0.093, 0.080, 0.070, 0.072, gloss),
+            (0.080, 0, 0.072, 0.072, black),
         ]:
             ring(p + Z * d, -Z, a, b, mat, 24 * quality, d - h)
         for r, d, burnish in [
-            (0.115, 0.021, bronze),
-            (0.116, 0.016, mid),
-            (0.117, 0.009, metal),
-            (0.106, 0.003, bronze),
+            (0.108, 0.061, bronze),
+            (0.108, 0.045, mid),
+            (0.108, 0.028, metal),
+            (0.104, 0.003, bronze),
         ]:
-            ring(p + Z * d, -Z, r, r + 0.001, burnish, 32 * quality, 0.004)
-        for angle in sample(0, tau, 12 if game else 23)[:-1]:
-
-            def polar(theta, r, depth):
-                return p + xyz(r * cos(theta), r * sin(theta), depth)
-
-            poly(
-                [
-                    polar(angle, 0.103, 0.01),
-                    polar(angle + 0.067, 0.104, 0.01),
-                    polar(angle + 0.26, 0.057, 0.042),
-                    polar(angle + 0.18, 0.057, 0.042),
-                ],
-                metal,
-                -Z,
-            )
-        ring(p + Z * 0.036, -Z, 0.048, 0.038, metal, 32)
-        ring(p + Z * 0.035, -Z, 0.035, 0.032, teal, 28)
-    for x in [0.083, 0.265]:
+            ring(p + Z * d, -Z, r, r + 0.001, burnish, 28 if game else 72, 0.004)
+    for x in [0.125]:
         pts = [
             xyz(s * x, y, z)
-            for y, z in [(-0.114, -2.41), (-0.347, -2.489), (-0.36, -2.10), (-0.279, -2.05)]
+            for y, z in [(-0.114, -2.492), (-0.347, -2.535), (-0.36, -2.10), (-0.279, -2.05)]
         ]
-        grid([[p, p + X * s * 0.036] for p in pts + [pts[0]]], carbon)
+        grid([[p, p + X * s * 0.044] for p in pts + [pts[0]]], carbon)
         poly(pts, carbon, -X * s)
-        poly([p + X * s * 0.036 for p in pts], carbon, X * s)
+        poly([p + X * s * 0.044 for p in pts], carbon, X * s)
     box(xyz(s * 0.153, -0.214, -2.411), (0.31, 0.178, 0.09), black, 0.018)
     grid(
         [
@@ -766,45 +907,63 @@ for s, lab in [(-1, "L"), (1, "R")]:
     for k in range(7):
         y = -0.259 + 0.016 * k
         strip([xyz(s * 0.278, y, -2.423), xyz(s * 0.016, y, -2.423)], Y * 0.005, metal)
-    # Carbon swan-neck mounts and independent airfoil.
+    # Carbon pedestals rake back from bolted shoes on the rear deck.
     part("Spoiler.Mounts")
-    box(xyz(s * 0.569, 0.294, -2.123), (0.122, 0.057, 0.354), gloss, 0.014)
-    for t in [-1, 1]:
-        p = xyz(s * 0.569 + t * 0.032, 0.324, -2.128)
-        a = [p + xyz(0, y, z) for y, z in [(0, -0.119), (0.30, -0.226), (0.284, -0.075), (0, 0.112)]]
-        poly(a, carbon, X)
-        poly([v - X * 0.017 for v in a], carbon, -X)
-        grid([[v, v - X * 0.017] for v in a + [a[0]]], metal)
-        for z in [-0.11, 0.12]:
-            ring(p + Z * z + Y * 0.002, Y, 0.011, 0, chrome, 8)
-            ring(p + Z * z + Y * 0.003, Y, 0.006, 0, gloss, 6)
-        for offset in (-0.072, 0.047):
-            n = X * t
-            mount = p + xyz(0.012 * t, 0.035, offset)
-            ring(mount, n, 0.014, 0, metal, 10)
-            ring(mount + n * 0.002, n, 0.009, 0, chrome, 6)
-        tube([p + Z * 0.068, p + Y * 0.253 - Z * 0.078], 0.013, metal, 8)
-        tube([p + Y * 0.12 - Z * 0.006, p + Y * 0.226 - Z * 0.066], 0.014, chrome, 8)
+    # Align the foot to the deck slope and keep the bearing at the foil pivot.
+    foot = deck(-2.202, 0.439)
+    box(foot + Y * 0.008, (0.147, 0.028, 0.296), metal, 0.011, xyz(0, 0.12, 1))
+    box(foot + Y * 0.024, (0.121, 0.026, 0.260), gloss, 0.008, xyz(0, 0.12, 1))
+    for t in (-1, 1):
+        p = foot + X * (0.044 * t) + Y * 0.025
+        outline = [
+            (0, -0.112),
+            (0.05, -0.112),
+            (0.237, -0.223),
+            (0.266, -0.215),
+            (0.266, -0.068),
+            (0.226, -0.046),
+            (0.051, 0.088),
+            (0, 0.105),
+        ]
+        a = [p + xyz(0, y, z) for y, z in outline]
+        skin = X * t * 0.015
+        poly(a, carbon, -X * t)
+        poly([v + skin for v in a], carbon, X * t)
+        grid([[v, v + skin] for v in a + [a[0]]], metal, smooth=False)
+        for h, z in [(0.032, -0.07), (0.035, 0.054), (0.241, -0.177), (0.24, -0.088)]:
+            bolt = p + skin + xyz(0, h, z)
+            ring(bolt, X * t, 0.016, 0, metal, 10)
+            ring(bolt + X * t * 0.003, X * t, 0.008, 0, chrome, 8)
+    bearing = pivot["Wing"] + X * s * 0.439
+    box(bearing - Y * 0.022, (0.134, 0.087, 0.20), gloss, 0.014)
+    box(bearing + Y * 0.006, (0.094, 0.076, 0.089), metal, 0.009)
+    for t in (-1, 1):
+        ring(bearing + X * t * 0.069, X * t, 0.029, 0, metal, 16)
+        ring(bearing + X * t * 0.071, X * t, 0.012, 0, chrome, 8)
     part("Wing")
     foil = [
         (-2.07, 0.61),
         (-2.116, 0.642),
         (-2.23, 0.637),
         (-2.38, 0.664),
-        (-2.38, 0.642),
+        (-2.38, 0.622),
         (-2.168, 0.588),
         (-2.091, 0.592),
     ]
-    grid([[xyz(s * x, y, z) for z, y in foil + [foil[0]]] for x in (0, 1.157)], carbon, smooth=False)
+    grid(
+        [[xyz(s * x, y + 0.023, z - 0.095) for z, y in foil + [foil[0]]] for x in (0, 0.963)],
+        carbon,
+        smooth=False,
+    )
     vane = [
-        xyz(s * 1.153, y, z)
-        for y, z in [(0.519, -2.319), (0.533, -2.101), (0.689, -2.025), (0.69, -2.42), (0.656, -2.445)]
+        xyz(s * 0.960, y + 0.023, z - 0.095)
+        for y, z in [(0.486, -2.322), (0.482, -2.05), (0.658, -1.989), (0.69, -2.42), (0.656, -2.445)]
     ]
     poly(vane, carbon, -X * s)
     poly([v + X * s * 0.017 for v in vane], carbon, s * X)
     grid([[p, p + s * X * 0.017] for p in vane + [vane[0]]], metal, smooth=False)
     for y, z in [(0.622, -2.17), (0.65, -2.339)]:
-        ring(xyz(s * 1.173, y, z), X * s, 0.012, 0, chrome, 8)
+        ring(xyz(s * 0.978, y + 0.023, z - 0.095), X * s, 0.012, 0, chrome, 8)
     exec((root / "art" / "nose.py").read_text())
 part("Tail")
 box(xyz(0, 0.071, -2.341), (1.955, 0.225, 0.050), gloss, 0.072, k=4)
@@ -813,7 +972,7 @@ box(xyz(0, 0.066, -2.383), (1.11, 0.021, 0.006), red, 0.009)
 box(xyz(0, 0.066, -2.387), (1.101, 0.007, 0.005), hot)
 # Cockpit
 part("Cabin")
-box(xyz(0, -0.325, -0.052), (1.89, 0.05, 2.477), carbon)
+box(xyz(0, -0.308, -0.052), (1.70, 0.041, 2.477), carbon)
 box(xyz(0, -0.028, -0.708), (1.78, 0.57, 0.082), trim)
 box(xyz(0, 0.199, -1.147), (1.688, 0.121, 0.913), seat, 0.045)
 box(xyz(0, -0.045, 1.06), (1.75, 0.562, 0.082), black)
@@ -827,7 +986,7 @@ for s in [-1, 1]:
     box(xyz(cx, -0.123, -0.016), (0.408, 0.059, 0.596), seat, 0.029, k=3)
     box(xyz(cx, 0.12, -0.359), (0.537, 0.731, 0.119), trim, 0.107, xyz(0, 0.226, 1), k=3)
     box(xyz(cx, 0.138, -0.287), (0.381, 0.632, 0.069), seat, 0.078, xyz(0, 0.226, 1), k=3)
-    box(xyz(cx, 0.561, -0.445), (0.339, 0.236, 0.153), trim, 0.075, k=4)
+    box(xyz(cx, 0.465, -0.445), (0.339, 0.207, 0.153), trim, 0.075, k=4)
     for i in [-1, 1]:
         x = cx + i * 0.244
         ellipsoid(xyz(x, -0.104, 0.012), (0.071, 0.086, 0.302), accent, 10, 5)
@@ -843,30 +1002,14 @@ for s in [-1, 1]:
             [
                 xyz(cx + 0.165 * a, 0.446, -0.38),
                 xyz(cx + 0.165 * a, 0.567, -0.364),
-                xyz(cx + 0.15 * a, 0.644, -0.354),
+                xyz(cx + 0.15 * a, 0.593, -0.354),
             ],
             0.005,
             accent,
             5,
         )
-        if not game:
-            for j in range(23):
-                z = -0.159 + j * 0.017
-                strip(
-                    [xyz(cx + 0.167 * a, -0.083, z), xyz(cx + 0.167 * a, -0.083, z + 0.009)],
-                    X * 0.003,
-                    white,
-                )
-            for j in range(23):
-                h = -0.062 + j * 0.016
-                strip(
-                    [
-                        xyz(cx + 0.173 * a, h, -0.221 - 0.225 * h),
-                        xyz(cx + 0.173 * a, h + 0.01, -0.223 - 0.225 * h),
-                    ],
-                    X * 0.003,
-                    white,
-                )
+        stitching([xyz(cx + 0.167 * a, -0.093, z) for z in sample(-0.159, 0.224, 24)])
+        stitching([xyz(cx + 0.173 * a, h, -0.247 - 0.225 * h) for h in sample(-0.062, 0.29, 23)])
     box(xyz(cx - s * 0.322, -0.074, -0.113), (0.042, 0.124, 0.074), black, 0.016)
     box(xyz(cx - s * 0.322, -0.011, -0.119), (0.032, 0.008, 0.047), warning)
     for j in range(4):
@@ -888,12 +1031,16 @@ if not game:
             for yo in [-0.015, 0.015]:
                 box(xyz(x + xo, 0.384 + yo, 0.534), (0.005, 0.024, 0.003), teal, 0.001)
     for slot in range(12):
-        box(xyz(-0.511 + 0.015 * slot, 0.339, 0.534), (0.011, 0.004, 0.003), warning if slot > 8 else teal)
+        box(
+            xyz(-0.511 + 0.015 * slot, 0.339, 0.534),
+            (0.011, 0.004, 0.003),
+            warning if slot > 8 else teal,
+        )
     # Instrument legend and embroidered headrest badges.
     for content, p, h, axis, style in [
         ("km/h", xyz(-0.43, 0.433, 0.532), 0.014, -Z, white),
-        ("06", xyz(-0.43, 0.56, -0.365), 0.055, Z, cyan),
-        ("06", xyz(0.43, 0.56, -0.365), 0.055, Z, cyan),
+        ("06", xyz(-0.43, 0.465, -0.366), 0.055, Z, cyan),
+        ("06", xyz(0.43, 0.465, -0.366), 0.055, Z, cyan),
     ]:
         curve = bpy.data.curves.new("Lettering", "FONT")
         curve.body = content
@@ -906,12 +1053,36 @@ if not game:
         scene.collection.objects.link(lettering)
         lettering.location = to_bl(p)
         lettering.rotation_euler = V(to_bl(axis)).to_track_quat("Z", "Y").to_euler()
+
+
+# Apply the bumper rake across every matching station, including the
+# marker lights, grille and lower splitter. The headlamp pivots stay fixed.
+def rake(p):
+    x, y, z = p
+    if z > 2.06:
+        inset = linear(y, [(-0.34, 0.154), (-0.28, 0.167), (-0.235, 0.144), (-0.04, 0.034), (0.01, 0.0)])
+        z -= inset * ramp(2.06, 2.415, z)
+        y += 0.033 * ramp(2.22, 2.40, z + inset) * ramp(-0.02, -0.29, y)
+    if z < -1.67 and y < 0.39:
+        # Broaden the lamp panel and carry its mass down to the valance.
+        x *= (
+            1.0
+            + 0.045 * ramp(-1.67, -2.32, z) * ramp(0.39, 0.27, y)
+            + 0.021 * ramp(-1.85, -2.3, z) * ramp(-0.24, 0.0, y) * ramp(0.31, 0.18, y)
+        )
+        y -= 0.021 * ramp(-1.67, -2.32, z) * ramp(-0.045, -0.25, y)
+        z += (0.035 * ramp(-0.08, -0.36, y) + 0.042 * ramp(0.15, 0.28, y)) * ramp(-2.0, -2.35, z)
+    return xyz(x, y, z)
+
+
 # Assemble meshes. Hinge rotations are authored in pivot-local coordinates.
 objects = []
 for name, (vertices, faces, materials, smooth) in parts.items():
     center = pivot.get(name, V())
     data = bpy.data.meshes.new(name)
-    data.from_pydata([to_bl(v - center) for v in vertices], [], faces)
+    data.from_pydata(
+        [to_bl((v if name.startswith("Lamp.") else rake(v)) - center) for v in vertices], [], faces
+    )
     data.update()
     indices = {}
     for face, m, sm in zip(data.polygons, materials, smooth):
@@ -930,9 +1101,10 @@ for name, (vertices, faces, materials, smooth) in parts.items():
     normals = [v.normal.copy() for v in data.vertices]
     for family in near.values():
         if len(family) > 1:
+            original = [normals[j] for j in family]
             for i in family:
                 normals[i] = sum(
-                    (normals[j] for j in family if normals[j].dot(normals[i]) > 0.77), V()
+                    (normal for normal in original if normal.dot(normals[i]) > 0.77), V()
                 ).normalized()
     data.normals_split_custom_set(
         [

@@ -39,7 +39,8 @@ box(xyz(s * 0.619, -0.042, 1.995), (0.292, 0.021, 0.49), black, 0.009)
 part("Lamp." + lab)
 pivot["Lamp." + lab] = deck(1.77, 0.619)
 cap = [
-    [deck(z, u * corner(z)) + Y * 0.002 for u in sample(0.598, 0.917, 6)] for z in sample(1.776, 2.215, 12)
+    [deck(z, u * corner(z)) + Y * 0.002 for u in sample(0.598, 0.917, 6)]
+    for z in sample(1.776, 2.215, 12)
 ]
 grid(cap, upper, Y)
 angle = radians(29)
@@ -59,11 +60,26 @@ p = cap[-1][3] - vertical * 0.092
 box(p + axis * 0.006, (0.252, 0.155, 0.022), black, 0.021, axis)
 box(p + axis * 0.016, (0.235, 0.125, 0.012), chrome, 0.024, axis)
 box(p + axis * 0.022, (0.225, 0.115, 0.009), metal, 0.018, axis)
-for dx in [-0.053, 0.053]:
-    pc = p + axis * 0.028 + X * dx
-    ring(pc, axis, 0.052, 0.044, chrome, 32)
-    ring(pc, axis, 0.044, 0.035, glass, 32, 0.004)
-    ring(pc + axis * 0.005, axis, 0.035, 0, head, 32)
+
+
+# One rectangular inset projector per pod. The shallow rolled trim
+# frames the illuminated face without changing the optical axis.
+def lens_loop(w, h, r, depth):
+    return [p + X * x + vertical * y + axis * depth for x, y in capsule(w, h, r, 4)]
+
+
+bezel = [
+    lens_loop(*profile)
+    for profile in [
+        (0.229, 0.118, 0.019, 0.026),
+        (0.221, 0.109, 0.018, 0.035),
+        (0.211, 0.096, 0.015, 0.032),
+    ]
+]
+grid([row + [row[0]] for row in bezel], bronze)
+poly(bezel[-1], head, axis)
+for dx in [-0.068, 0.0, 0.068]:
+    strip([p + X * dx + vertical * y + axis * 0.033 for y in [-0.044, 0.044]], X * 0.002, chrome)
 for dx in [-0.111, 0.111]:
     for dy in [-0.064, 0.064]:
         ring(p + X * dx + vertical * dy + axis * 0.018, axis, 0.004, 0, metal, 8)
