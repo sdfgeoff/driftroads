@@ -83,6 +83,9 @@ impl View {
         Some(self.scale / nearest.max(0.001))
     }
     pub fn car(&self, c: &Car) -> Option<f32> {
+        if c.exploded {
+            return None;
+        }
         // Evaluate in car space to keep the box tight through banks and loops.
         let pose = vehicle::car_matrix(c);
         let mut local = Self::with_scale(self.matrix * pose, self.scale);

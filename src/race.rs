@@ -1,5 +1,6 @@
 use glam::{vec3, Vec3};
 use std::collections::VecDeque;
+pub const RECOVERY: f32 = 1.6;
 pub const DT: f32 = 1. / 120.;
 pub use crate::track::{Frame, Track, TRACKS};
 use glam::Quat;
@@ -108,6 +109,7 @@ pub struct Car {
     elapsed: f32,
     pub bank: f32,
     pub wait: f32,
+    pub exploded: bool,
     pub boost: f32,
     pub charge: f32,
     pub flap: f32,
@@ -264,14 +266,16 @@ impl Car {
     fn step(&mut self, t: &Track, k: Input) {
         if self.wait > 0. {
             self.wait -= DT;
-            // Drag keeps the wreck in view below the lip.
-            self.v *= 1. - DT * 3.;
-            self.v -= Vec3::Y * 36. * DT;
-            self.p += self.v * DT;
-            self.bank += DT * 3.2;
-            self.yaw += DT * 1.4;
-            self.thrust = 0.;
-            self.trail.pop_back();
+            if !self.exploded {
+                // Drag keeps the wreck in view below the lip.
+                self.v *= 1. - DT * 3.;
+                self.v -= Vec3::Y * 36. * DT;
+                self.p += self.v * DT;
+                self.bank += DT * 3.2;
+                self.yaw += DT * 1.4;
+                self.thrust = 0.;
+                self.trail.pop_back();
+            }
             if self.wait < DT * 0.5 {
                 let reset = self.reset;
                 let falls = self.falls;
@@ -383,7 +387,11 @@ impl Car {
         let local = next.local(self.p);
         for &(at, offset) in &t.blocks {
             if (s - at).abs() < 2.8 && (local.x - offset).abs() < 5. && local.y < 1.25 {
-                self.fall(at + 6.);
+                self.recover(at + 6.);
+                self.exploded = true;
+                self.v = Vec3::ZERO;
+                self.thrust = 0.;
+                self.trail.clear();
                 return;
             }
         }
@@ -415,13 +423,16 @@ impl Car {
         }
     }
     fn fall(&mut self, reset: f32) {
-        self.wait = 1.6;
+        self.recover(reset);
+        self.v = self.v * 0.63 - self.road.up() * 3.;
+    }
+    fn recover(&mut self, reset: f32) {
+        self.wait = RECOVERY;
         self.reset = reset;
         self.falls += 1;
         self.air = true;
         self.boost = 0.;
         self.timed = false;
-        self.v = self.v * 0.63 - self.road.up() * 3.;
     }
 }
 pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {

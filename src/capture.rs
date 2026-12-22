@@ -42,7 +42,7 @@ impl Capture {
             "--vertigo-reel" => Mode::Race("VERTIGO"),
             "--menu" | "--map" | "--vertigo" | "--orbital" | "--loop" | "--inverted"
             | "--climb" | "--cars" | "--cars2" | "--cars3" | "--cars4" | "--four" | "--three"
-            | "--switchback" | "--barriers" | "--results" | "--waiting" | "--beam"
+            | "--switchback" | "--barriers" | "--results" | "--waiting" | "--beam" | "--impact"
             | "--obstacle" | "--settings" | "--controls" | "--split" | "--solo" | "--gap"
             | "--garage" | "--front" | "--interior" | "--console" | "--driver" => Mode::Still(arg),
             _ => return Err(format!("Unknown preview option {arg}")),
@@ -111,6 +111,7 @@ impl Capture {
                     | "--waiting"
                     | "--results"
                     | "--beam"
+                    | "--impact"
                     | "--obstacle"
                     | "--loop"
                     | "--inverted"
@@ -120,7 +121,7 @@ impl Capture {
                 "--switchback" => course("SWITCHBACK"),
                 "--vertigo" => course("VERTIGO"),
                 "--orbital" | "--loop" | "--inverted" | "--climb" => course("ORBITAL"),
-                "--barriers" | "--beam" | "--obstacle" => course("BARRICADE"),
+                "--barriers" | "--beam" | "--impact" | "--obstacle" => course("BARRICADE"),
                 _ => 0,
             };
             r.rig.select_map(game.level);
@@ -141,7 +142,14 @@ impl Capture {
                     car.place(track, start, car.p.x);
                     car.v = car.road.forward() * 61.;
                 }
-                if name == "--beam" {
+                if name == "--impact" {
+                    let (at, offset) = track.blocks[0];
+                    game.cars[0].place(track, at - 3., offset);
+                    game.cars[0].v = game.cars[0].road.forward() * 61.;
+                    for _ in 0..24 {
+                        tick(&mut game.cars, track, [Input::default(); 2]);
+                    }
+                } else if name == "--beam" {
                     game.cars[0].place(track, start, -2.);
                     game.cars[0].braking = true;
                     game.cars[1].place(track, start + 5., 4.);

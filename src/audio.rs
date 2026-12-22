@@ -14,6 +14,8 @@ pub struct Motor {
     air: bool,
     boost: bool,
     hit: bool,
+    exploded: bool,
+    blast: f32,
     burst: f32,
     thud: f32,
     rate: f32,
@@ -51,6 +53,9 @@ impl Motor {
             0.
         };
         if active {
+            if c.exploded && !self.exploded {
+                self.blast = 1.;
+            }
             if c.air && !self.air || c.boost > 0. && !self.boost {
                 self.burst = 1.;
             }
@@ -58,6 +63,10 @@ impl Motor {
                 self.thud = 1.;
             }
         }
+        if !active {
+            self.blast = 0.;
+        }
+        self.exploded = c.exploded;
         self.air = c.air;
         self.hit = c.impact > 0.;
         self.boost = c.boost > 0.;
@@ -75,12 +84,14 @@ impl AudioCallback for Motor {
             self.wind += ((self.noise as i32 as f32 / 2147483648.) - self.wind) * 0.15;
             self.burst *= 0.99989;
             self.thud *= 0.9996;
-            *sample = self.gain
-                * (0.072 * p.sin()
-                    + 0.032 * (2. * p).sin()
-                    + 0.011 * (5. * p).sin()
-                    + self.wind * (self.gain * 0.14 + self.burst * 0.6)
-                    + self.thud * (self.wind * 0.5 + 0.25 * (self.thud * 65.).sin()));
+            self.blast *= 0.99987;
+            *sample = self.blast * (self.wind * 0.65 + 0.2 * (self.blast * 130.).sin())
+                + self.gain
+                    * (0.072 * p.sin()
+                        + 0.032 * (2. * p).sin()
+                        + 0.011 * (5. * p).sin()
+                        + self.wind * (self.gain * 0.14 + self.burst * 0.6)
+                        + self.thud * (self.wind * 0.5 + 0.25 * (self.thud * 65.).sin()));
         }
     }
 }

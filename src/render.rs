@@ -481,7 +481,56 @@ impl Render {
         self.rect(-1., -1., 2., 2., 0);
         self.draw(Mat4::IDENTITY, Batch::Post);
     }
+    // Analytic fragments use the same impact time in every viewport and probe.
+    fn explosion(&mut self, c: &Car, tint: u32) {
+        let age = RECOVERY - c.wait;
+        let up = c.road.up();
+        let right = c.road.right();
+        let origin = c.p + up * 0.83;
+        for i in 0..116 {
+            let seed = (i as u32).wrapping_mul(2654435769);
+            let random = |shift: u32| ((seed >> shift) & 255) as f32 / 255.;
+            let angle = i as f32 * 2.4;
+            let ray = right * angle.cos() + c.road.forward() * angle.sin();
+            let fire = i < 26;
+            let life = if fire {
+                0.25 + random(8) * 0.36
+            } else {
+                0.45 + random(8) * 0.95
+            };
+            let t = age / life;
+            if t >= 1. {
+                continue;
+            }
+            let velocity = ray * (4. + random(16) * 10.) + up * (1. + random(0) * 10.);
+            let (p, x, y, color) = if fire {
+                let p = origin + velocity * (0.17 * (1. - (-age * 6.).exp())) + up * age;
+                let radius = (0.45 + random(16) * 1.3) * (1. - t * t);
+                (
+                    p,
+                    right * radius,
+                    up * radius,
+                    if t < 0.23 { 0xffea88 } else { 0xff4608 },
+                )
+            } else {
+                let p = origin + velocity * age - up * 10. * age * age;
+                let axis = velocity - up * 20. * age;
+                let width = axis.cross(c.road.forward()).normalize_or_zero() * 0.054 * (1. - t);
+                (
+                    p,
+                    width,
+                    axis * 0.027,
+                    if i % 4 == 0 { tint } else { 0xff992e },
+                )
+            };
+            self.quad(p - x - y, p + x - y, p + x + y, p - x + y, color);
+            self.uv(-1., 2., 2., 2.);
+        }
+    }
     fn ribbon(&mut self, c: &Car, color: u32, model: usize) {
+        if c.exploded {
+            self.explosion(c, color);
+        }
         if c.wait > 0. {
             return;
         }

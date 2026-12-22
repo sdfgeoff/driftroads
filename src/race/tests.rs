@@ -317,6 +317,19 @@ fn barriers_can_be_jumped_or_avoided() {
             );
         }
         assert_eq!(car.wait > 0., crash);
+        assert_eq!(car.exploded, crash);
+        if crash {
+            let point = car.p;
+            let restart = car.reset;
+            assert!(car.height().abs() < 0.01);
+            while car.wait > 0. {
+                assert_eq!(car.p, point);
+                car.step(t, Input::default());
+            }
+            assert!(!car.exploded);
+            assert_eq!(car.distance, restart);
+            assert_eq!(car.v, Vec3::ZERO);
+        }
     }
 }
 #[test]

@@ -4,6 +4,12 @@ in vec2 uv;
 in vec3 rgb;
 
 void main() {
+    if (uv.y >= 2.) {
+        vec2 offset = uv - vec2(0., 3.);
+        float heat = max(0., 1. - dot(offset, offset));
+        frag = vec4(rgb, heat * heat * heat);
+        return;
+    }
     vec3 c;
     float alpha;
     float edge = abs(uv.x);
