@@ -472,7 +472,7 @@ impl Render {
     pub(super) fn lights(&self, cars: &[Car], local: usize, studio: bool) -> Vec<Light> {
         let mut lights = Vec::new();
         for (id, c) in cars.iter().enumerate() {
-            if c.exploded || (studio && id != local) || (!studio && c.finish.is_some()) {
+            if c.exploded || (studio && id != local) {
                 continue;
             }
             let base = car_matrix(c);

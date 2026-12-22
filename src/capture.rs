@@ -14,6 +14,7 @@ enum Mode {
     Lineup,
     Race(&'static str),
     Reel,
+    Finish,
 }
 pub struct Capture {
     mode: Mode,
@@ -38,6 +39,7 @@ impl Capture {
             "--tour" => Mode::Tour,
             "--lineup" => Mode::Lineup,
             "--reel" => Mode::Reel,
+            "--finish-reel" => Mode::Finish,
             "--orbit-reel" => Mode::Race("ORBITAL"),
             "--vertigo-reel" => Mode::Race("VERTIGO"),
             "--menu" | "--map" | "--vertigo" | "--orbital" | "--loop" | "--inverted"
@@ -48,7 +50,7 @@ impl Capture {
             _ => return Err(format!("Unknown preview option {arg}")),
         };
         std::fs::create_dir_all("target").map_err(|e| e.to_string())?;
-        let recording = if matches!(mode, Mode::Reel | Mode::Race(_)) {
+        let recording = if matches!(mode, Mode::Reel | Mode::Finish | Mode::Race(_)) {
             Some((
                 File::create("target/motor.f32").map_err(|e| e.to_string())?,
                 audio::Motor::offline(),
@@ -138,6 +140,20 @@ impl Capture {
             game.time = 2.;
             if !game.menu {
                 game.cars = grid(game.players, r.rig.model);
+                let track = &TRACKS[game.level];
+                if matches!(name, "--waiting" | "--results") {
+                    game.time = 0.;
+                    for (id, car) in game.cars.iter_mut().enumerate() {
+                        car.place(track, track.end() - 12. - id as f32 * 14., car.p.x);
+                        car.v = car.road.forward() * 60.;
+                    }
+                    for _ in 0..if name == "--waiting" { 45 } else { 480 } {
+                        tick(&mut game.cars, track, [Input::default(); 4]);
+                        game.time += DT;
+                    }
+                    game.finished = results_ready(&game.cars);
+                    return;
+                }
                 let start = match name {
                     "--gap" => 479.,
                     "--loop" => 50.,
@@ -147,7 +163,6 @@ impl Capture {
                     "--obstacle" => 105.,
                     _ => 102.,
                 };
-                let track = &TRACKS[game.level];
                 for car in &mut game.cars {
                     car.place(track, start, car.p.x);
                     car.v = car.road.forward() * 61.;
@@ -173,28 +188,28 @@ impl Capture {
                     }
                 }
                 game.time = game.cars[0].distance / 38.;
-                if matches!(name, "--waiting" | "--results") {
-                    game.finished = name == "--results";
-                    for (i, c) in game.cars.iter_mut().enumerate() {
-                        if i == 0 || game.finished {
-                            c.finish = Some(17.2 + i as f32 * 0.65);
-                            c.place(track, track.end(), 0.);
-                            c.v = glam::Vec3::ZERO;
-                            c.trail.clear();
-                        }
-                    }
-                }
             }
         } else {
-            if matches!(self.mode, Mode::Lineup) {
+            if matches!(self.mode, Mode::Lineup | Mode::Finish) {
                 game.players = 4;
-                game.level = course("VERTIGO");
+                if matches!(self.mode, Mode::Lineup) {
+                    game.level = course("VERTIGO");
+                }
                 r.rig.model = [1, 2, 3, 4];
                 r.rig.paint = [0; 4];
             }
             game.cars = grid(game.players, r.rig.model);
             if let Mode::Race(name) = self.mode {
                 game.level = course(name);
+            }
+            if matches!(self.mode, Mode::Finish) {
+                game.level = 0;
+                let t = &TRACKS[0];
+                r.rig.select_map(0);
+                for (i, c) in game.cars.iter_mut().enumerate() {
+                    c.place(t, t.end() - 46. - i as f32 * 12., c.p.x);
+                    c.v = c.road.forward() * 60.;
+                }
             }
             game.menu = matches!(self.mode, Mode::Tour | Mode::Lineup);
             game.time = 0.;
@@ -213,6 +228,16 @@ impl Capture {
                 r.rig.advance(1. / 30.);
             }
             Mode::Tour => r.rig.tour(self.frame),
+            Mode::Finish => {
+                for _ in 0..4 {
+                    if game.finished {
+                        break;
+                    }
+                    tick(&mut game.cars, &TRACKS[0], [Input::default(); 4]);
+                    game.time += DT;
+                    game.finished = results_ready(&game.cars);
+                }
+            }
             Mode::Race(_) | Mode::Reel => {
                 let t = &TRACKS[game.level];
                 for _ in 0..4 {
@@ -227,7 +252,7 @@ impl Capture {
                     }
                     let k2 = game.cars[1].ai(t);
                     tick(&mut game.cars, t, [k, k2]);
-                    game.finished = game.cars.iter().all(|car| car.finish.is_some());
+                    game.finished = results_ready(&game.cars);
                     game.time += DT;
                 }
             }
@@ -275,7 +300,7 @@ impl Capture {
                 self.result_frames += 1;
             }
             return Ok(match self.mode {
-                Mode::Race(_) => self.result_frames >= 60 || self.frame >= 2400,
+                Mode::Finish | Mode::Race(_) => self.result_frames >= 60 || self.frame >= 2400,
                 _ => self.frame >= 600,
             });
         }

@@ -20,7 +20,7 @@ Single-player races accept either of the first two layouts.
 3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
 4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
 
-Cars automatically accelerate to cruising speed. Read the road edges to judge the takeoff point. Aim before takeoff. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Finish times lock individually and finished cars leave the other drivers’ paths.
+Cars automatically accelerate to cruising speed. Read the road edges to judge the takeoff point. Aim before takeoff. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Each finish time locks at the gate. Cars coast into separate lanes with contact disabled as their trails fade. Results appear 2.85 seconds after the last crossing.
 
 ## Courses
 
@@ -65,7 +65,7 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 | Menus | `--settings`, `--menu`, `--controls`, `--map`, `--vertigo`, `--orbital`, `--switchback`, `--barriers` |
 | Vehicle picker and inspection | `--cars`, `--cars2`, `--cars3`, `--cars4`, `--garage`, `--front`, `--interior`, `--console` |
 | Race | `--beam`, `--solo`, `--split`, `--three`, `--four`, `--gap`, `--obstacle`, `--impact`, `--driver`, `--loop`, `--inverted`, `--climb` |
-| Staged finishes | `--waiting`, `--results` |
+| Staged finishes | `--waiting`, `--results`, `--finish-reel` (four-player video) |
 | Silent video | `--lineup`, `--tour` |
 | Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel` |
 

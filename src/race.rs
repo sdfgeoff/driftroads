@@ -101,8 +101,21 @@ impl Default for &'static Chassis {
     }
 }
 
+// The race clock ends at the gate. Only the presentation continues beyond it.
+pub const COAST: f32 = 2.5;
+pub const RESULTS_DELAY: f32 = COAST + 0.35;
+const PARK: f32 = 92.;
+#[derive(Default)]
+struct Runout {
+    time: f32,
+    lane: f32,
+    start: Vec3,
+    velocity: Vec3,
+}
+
 #[derive(Default)]
 pub struct Car {
+    runout: Runout,
     pub chassis: &'static Chassis,
     pub p: Vec3,
     pub v: Vec3,
@@ -213,6 +226,65 @@ impl Car {
             flap: self.flap,
         });
         self.trail.truncate(164);
+    }
+    pub fn finish_age(&self) -> f32 {
+        self.runout.time
+    }
+    fn coast(&mut self, t: &Track) {
+        if self.runout.time >= RESULTS_DELAY {
+            return;
+        }
+        self.runout.time += DT;
+        if self.runout.time >= COAST {
+            self.distance = t.end() + PARK;
+            self.road = t.at(self.distance);
+            self.p = self.road.point(self.runout.lane, 0.);
+            self.v = Vec3::ZERO;
+            self.yaw = 0.;
+            self.camera_yaw = 0.;
+            self.braking = false;
+            self.flap *= 1. - DT * 12.;
+            self.thrust = 0.;
+            if self.runout.time >= RESULTS_DELAY {
+                self.trail.clear();
+            }
+            return;
+        }
+        // Hermite glide from the crossing velocity to a stationary lane.
+        // Settle sideways drift sooner so a slide cannot carry us off the apron.
+        let u = (self.runout.time / COAST).min(1.);
+        let ease = u * u * (3. - 2. * u);
+        let v = self.runout.velocity;
+        let start = self.runout.start;
+        let z = start.z + (PARK - start.z) * ease + v.z * COAST * u * (1. - u).powi(2);
+        let lateral = (self.runout.time / 1.5).min(1.);
+        let x = start.x
+            + (self.runout.lane - start.x) * lateral * lateral * (3. - 2. * lateral)
+            + v.x * self.runout.time * (1. - self.runout.time / 0.4).max(0.).powi(2);
+        self.distance = t.end() + z;
+        self.road = t.at(self.distance);
+        let mut height = 0.;
+        if self.air {
+            let time = self.runout.time;
+            height = (start.y + time * (v.y - 15. * time)).max(0.);
+            self.air = height > 0.;
+        }
+        let p = self.road.point(x, height);
+        self.v = (p - self.p) / DT;
+        self.p = p;
+        self.wheel *= 1. - DT * 10.;
+        self.bank *= 1. - DT * 6.;
+        self.pitch *= 1. - DT * 6.;
+        self.yaw *= 1. - DT * 6.;
+        self.camera_yaw *= 1. - DT * 5.;
+        self.impact = (self.impact - DT).max(0.);
+        self.boost = (self.boost - DT).clamp(0., (0.32 - self.runout.time).max(0.));
+        self.braking = !self.air && self.runout.time > 0.32;
+        self.flap += (self.braking as u8 as f32 - self.flap) * DT * 10.;
+        self.emit(Input {
+            brake: self.braking,
+            ..Input::default()
+        });
     }
     pub fn progress(&self) -> f32 {
         if self.wait > 0. {
@@ -511,13 +583,39 @@ impl Car {
         self.boost = 0.;
     }
 }
+pub fn results_ready(cars: &[Car]) -> bool {
+    cars.iter()
+        .all(|c| c.finish.is_some() && c.finish_age() >= RESULTS_DELAY)
+}
+
+fn begin_runout(cars: &mut [Car], id: usize, t: &Track) {
+    let gate = t.at(t.end());
+    let start = gate.local(cars[id].p);
+    let lane = (0..cars.len())
+        .map(|i| (i as f32 - (cars.len() - 1) as f32 * 0.5) * 3.6)
+        .filter(|&x| {
+            cars.iter()
+                .enumerate()
+                .all(|(j, other)| j == id || other.finish.is_none() || other.runout.lane != x)
+        })
+        .min_by(|a, b| (a - start.x).abs().total_cmp(&(b - start.x).abs()))
+        .unwrap();
+    let velocity = gate.rot.conjugate() * cars[id].v;
+    cars[id].runout = Runout {
+        start,
+        velocity,
+        lane,
+        time: 0.,
+    };
+}
+
 pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
     let keys = keys.as_ref();
     assert_eq!(cars.len(), keys.len());
     for (id, &input) in keys.iter().enumerate() {
         let car = &mut cars[id];
         if car.finish.is_some() {
-            car.trail.pop_back();
+            car.coast(t);
             continue;
         }
         let previous = car.distance;
@@ -527,9 +625,9 @@ pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
             let fraction =
                 ((t.end() - previous) / (car.distance - previous).max(0.0001)).clamp(0., 1.);
             car.finish = Some(car.elapsed + fraction * DT);
-            car.v = Vec3::ZERO;
-            car.boost = 0.;
-            car.thrust = 0.;
+            car.elapsed += DT;
+            begin_runout(cars, id, t);
+            continue;
         }
         car.elapsed += DT;
         if recovering && car.wait == 0. {

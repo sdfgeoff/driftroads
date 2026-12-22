@@ -4,6 +4,8 @@ use glam::{vec3, Mat3, Quat, Vec3};
 use serde::Deserialize;
 use std::{f32::consts::TAU, sync::LazyLock};
 
+pub const RUNOUT: i32 = 144;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Course {
@@ -262,7 +264,7 @@ impl Track {
             .iter()
             .all(|&(at, _)| at < t.end() && t.gap(at).is_none()));
         // Include exact asset boundaries, even for fractional distances.
-        let mut cuts: Vec<_> = (-48..=t.end().ceil() as i32 + 42)
+        let mut cuts: Vec<_> = (-48..=t.end().ceil() as i32 + RUNOUT)
             .map(|i| i as f32)
             .collect();
         cuts.push(t.end());
@@ -287,7 +289,7 @@ impl Track {
         if t.props.iter().any(|(_, p)| matches!(p, Prop::Skyline)) {
             // Scatter in world space and keep the footprint clear of every
             // section, including those that double back or pass overhead.
-            let path: Vec<_> = (0..=t.end().ceil() as i32)
+            let path: Vec<_> = (0..=t.end().ceil() as i32 + RUNOUT)
                 .step_by(8)
                 .map(|s| t.at(s as f32).p * vec3(1., 0., 1.))
                 .collect();

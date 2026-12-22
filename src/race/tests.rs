@@ -714,3 +714,72 @@ fn a_clean_pit_can_be_broken_off_by_braking() {
     assert!(cars[0].yaw.abs() < 0.1 && cars[0].p.x.abs() < 1.);
     assert!(cars[1].yaw < -0.25 && cars[1].p.x < 0.);
 }
+
+#[test]
+fn finish_keeps_motion_and_trails_then_parks_each_car_separately() {
+    let t = &TRACKS[0];
+    let mut cars = crate::grid(4, [0; 4]);
+    for (i, c) in cars.iter_mut().enumerate() {
+        c.place(t, t.end() - 2. - i as f32 * 4., c.p.x);
+        c.v = c.road.forward() * 60.;
+    }
+    let step = |cars: &mut [Car]| tick(cars, t, [Input::default(); 4]);
+    for _ in 0..6 {
+        step(&mut cars);
+    }
+    let time = cars[0].finish.unwrap();
+    let samples = cars[0].trail.len();
+    assert!(samples > 1 && cars[0].v.length() > 50.);
+    step(&mut cars);
+    assert!(cars[0].trail.len() > samples);
+    for _ in 0..40 {
+        step(&mut cars);
+    }
+    assert!(cars.iter().all(|c| c.finish.is_some()));
+    assert!(!results_ready(&cars));
+    for _ in 0..360 {
+        step(&mut cars);
+    }
+    assert!(results_ready(&cars));
+    assert_eq!(cars[0].finish, Some(time));
+    assert_eq!(standings(&cars), [0, 1, 2, 3]);
+    for (i, c) in cars.iter().enumerate() {
+        assert_eq!(c.distance, t.end() + PARK);
+        assert_eq!(c.v, Vec3::ZERO);
+        assert!(c.trail.is_empty());
+        assert!(cars[..i].iter().all(|other| other.p.distance(c.p) > 3.5));
+    }
+}
+
+#[test]
+fn airborne_finish_lands_on_each_courses_runout() {
+    for t in TRACKS.iter() {
+        let mut cars = [Car::new(0.)];
+        cars[0].place(t, t.end() - 0.2, 0.);
+        cars[0].v = cars[0].road.forward() * 60.;
+        tick(
+            &mut cars,
+            t,
+            [Input {
+                jump: true,
+                ..Input::default()
+            }],
+        );
+        for _ in 0..20 {
+            tick(&mut cars, t, [Input::default()]);
+        }
+        assert!(
+            cars[0].finish.is_some() && cars[0].air && cars[0].height() > 0.,
+            "{}",
+            t.name
+        );
+        for _ in 0..340 {
+            tick(&mut cars, t, [Input::default()]);
+        }
+        assert!(
+            results_ready(&cars) && !cars[0].air && cars[0].height().abs() < 0.01,
+            "{}",
+            t.name
+        );
+    }
+}

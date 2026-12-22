@@ -8,6 +8,13 @@ mod screen;
 mod timing;
 mod turntable;
 pub use garage::{viewport, Action, Page};
+pub fn action_row(finished: bool) -> f32 {
+    if finished {
+        110.
+    } else {
+        279.
+    }
+}
 pub const TINT: [u32; 4] = [CY, PK, GOLD, 0x91ff67];
 mod probe;
 mod reference;
@@ -301,7 +308,7 @@ impl Render {
         let kick = view_rotation * c.boost_kick();
         eye += kick;
         target -= kick * 1.25;
-        let cabin = self.rig.cockpit && c.wait <= 0.;
+        let cabin = self.rig.cockpit && c.wait <= 0. && !results_ready(cars);
         let mut up = local_up + right * c.bank * 0.075;
         let mut fov = 0.95 + rush * 0.30;
         if menu || cabin {
@@ -317,6 +324,24 @@ impl Render {
         }
         let follow = (drop / 5.).min(1.);
         target = target.lerp(c.p + local_up * 0.8, follow);
+        if !menu && !cabin && c.finish_age() > 0.35 {
+            // Rotate around the slowing car, then frame the whole arrival area.
+            // All views converge on the same shot before the results overlay.
+            let u = ((c.finish_age() - 0.35) / (RESULTS_DELAY - 0.35)).min(1.);
+            let blend = u * u * (3. - 2. * u);
+            let angle = blend * 2.82;
+            let radius = (cars.len() as f32 * 5.6 * h as f32 / w as f32).max(13.);
+            let focus = ground.lerp(c.road.p, blend);
+            let orbit = right * angle.sin() - forward * angle.cos();
+            let offset = eye - ground;
+            eye = focus
+                + orbit * ((9.5 + rush) * (1. - blend) + radius * blend)
+                + local_up * (offset.dot(local_up) * (1. - blend) + 4.8 * blend);
+            let aim_height = (target - ground).dot(local_up);
+            target = focus - orbit * (13. * (1. - blend))
+                + local_up * (aim_height * (1. - blend) + 3.3 * blend);
+            fov += (0.80 - fov) * blend;
+        }
         let near = if cabin { 0.035 } else { 0.15 };
         let mut projection = Mat4::from_scale(vec3(-1., 1., 1.))
             * Mat4::perspective_rh_gl(fov, w as f32 / h as f32, near, cluster::FAR);
@@ -382,7 +407,7 @@ impl Render {
             let delta = car.p - c.p;
             let behind = -delta.dot(forward);
             let lateral = delta.dot(right).abs();
-            n == id || (car.finish.is_none() && (cabin || !(behind > 2.5 && lateral < 2.4)))
+            n == id || cabin || c.finish_age() > 0.4 || !(behind > 2.5 && lateral < 2.4)
         };
 
         unsafe {
@@ -414,7 +439,7 @@ impl Render {
         }
         self.timings.begin(&self.gl, "Trails");
         for (n, car) in cars.iter().enumerate() {
-            if car.finish.is_none() && visible(n, car) {
+            if visible(n, car) {
                 self.ribbon(car, TINT[n], self.rig.model[n]);
             }
         }
@@ -534,6 +559,7 @@ impl Render {
         if c.wait > 0. {
             return;
         }
+        let fade = ((RESULTS_DELAY - c.finish_age()) / 0.85).clamp(0., 1.);
         for side in [-1., 1.] {
             for wing in [false, true] {
                 let mut last: Option<([Vec3; 2], f32, Vec3)> = None;
@@ -547,7 +573,7 @@ impl Render {
                         break;
                     }
                     let lifetime = if wing { 44. } else { 76. + strength * 86. };
-                    let age = i as f32 / lifetime;
+                    let age = (i as f32 + (c.finish_age() - COAST).max(0.) / DT) / lifetime;
                     let rot = sample.rotation;
                     let origin = if wing {
                         self.models[model]
@@ -581,7 +607,7 @@ impl Render {
                     } else {
                         color
                     };
-                    let rgb = linear(tint) * strength * 0.83;
+                    let rgb = linear(tint) * strength * 0.83 * fade;
                     if let Some(([a, b], prev, old)) = last {
                         self.quad(a, b, center + half, center - half, 0);
                         self.uv(-1., prev, 2., age - prev);

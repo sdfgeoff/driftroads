@@ -96,7 +96,7 @@ impl Render {
             self.course.draw(g, self.stream, &pass, false);
             self.programs.probe.matrix(g, view);
             for (id, car) in cars.iter().enumerate() {
-                if id == local || car.finish.is_some() {
+                if id == local {
                     continue;
                 }
                 if origin.distance_squared(car.p) < 60. * 60. && pass.car(car).is_some() {

@@ -52,50 +52,52 @@ impl Render {
                 if !game.paused && !game.finished && (!self.rig.cockpit || c.wait > 0.) {
                     self.gauge(width, c);
                 }
-                let tint = TINT[id];
-                self.rect(0., 0., width, 61., 0x07081a);
-                self.rect(20., 48., width - 40., 2., 0x313052);
-                self.text(20., 16., 2.4, &format!("P{}   {}", id + 1, t.name), tint);
-                self.text(
-                    width - 158.,
-                    16.,
-                    2.4,
-                    &format!("{:06.2}", c.finish.unwrap_or(game.time).max(0.)),
-                    WHITE,
-                );
-                if !game.paused && !game.finished {
-                    for x in [width - 38., width - 28.] {
-                        self.rect(x, 16., 5., 18., WHITE);
+                let rank = order.iter().position(|&n| n == id).unwrap() + 1;
+                if !game.finished {
+                    let tint = TINT[id];
+                    self.rect(0., 0., width, 61., 0x07081a);
+                    self.rect(20., 48., width - 40., 2., 0x313052);
+                    self.text(20., 16., 2.4, &format!("P{}   {}", id + 1, t.name), tint);
+                    self.text(
+                        width - 158.,
+                        16.,
+                        2.4,
+                        &format!("{:06.2}", c.finish.unwrap_or(game.time).max(0.)),
+                        WHITE,
+                    );
+                    if !game.paused {
+                        for x in [width - 38., width - 28.] {
+                            self.rect(x, 16., 5., 18., WHITE);
+                        }
+                    }
+                    for (n, car) in cars.iter().enumerate() {
+                        self.rect(
+                            20.,
+                            45. + n as f32 * 5.,
+                            (width - 40.) * (car.progress() / t.end()).clamp(0., 1.),
+                            3.,
+                            TINT[n],
+                        );
+                    }
+                    self.center(
+                        width / 2.,
+                        17.,
+                        2.,
+                        &format!("{} / {}", rank, cars.len()),
+                        WHITE,
+                    );
+                    if !game.paused && c.boost > 0. && c.finish.is_none() {
+                        self.text(width * 0.5 - 82., 87., 2.5, "OVERDRIVE", 0xffc145);
+                        self.rect(
+                            width * 0.5 - 80.,
+                            116.,
+                            160. * (c.boost / c.chassis.duration),
+                            3.,
+                            0xffc145,
+                        );
                     }
                 }
-                for (n, car) in cars.iter().enumerate() {
-                    self.rect(
-                        20.,
-                        45. + n as f32 * 5.,
-                        (width - 40.) * (car.progress() / t.end()).clamp(0., 1.),
-                        3.,
-                        TINT[n],
-                    );
-                }
-                let rank = order.iter().position(|&n| n == id).unwrap() + 1;
-                self.center(
-                    width / 2.,
-                    17.,
-                    2.,
-                    &format!("{} / {}", rank, cars.len()),
-                    WHITE,
-                );
-                if !game.paused && !game.finished && c.boost > 0. {
-                    self.text(width * 0.5 - 82., 87., 2.5, "OVERDRIVE", 0xffc145);
-                    self.rect(
-                        width * 0.5 - 80.,
-                        116.,
-                        160. * (c.boost / c.chassis.duration),
-                        3.,
-                        0xffc145,
-                    );
-                }
-                if game.paused || game.finished {
+                if game.paused {
                     self.rect(0., 0., width, 720., 0x06091b);
                     self.uv_overlay();
                 }
@@ -120,15 +122,17 @@ impl Render {
                 };
                 if !msg.is_empty() {
                     let size = (width / 100.).min(4.5);
-                    self.rect(width / 2. - 190., 152., 380., 62., 0x08091d);
-                    self.center(width / 2., 166., size, &msg, WHITE);
+                    let y = if game.finished { 24. } else { 152. };
+                    self.rect(width / 2. - 190., y, 380., 62., 0x08091d);
+                    self.center(width / 2., y + 14., size, &msg, WHITE);
                 }
                 if game.finished || game.paused {
                     let size = (width / 520.).min(1.);
                     let x = width * 0.5 - 210. * size;
+                    let row = action_row(game.finished);
                     let labels = if game.finished {
                         for (place, &n) in order.iter().enumerate() {
-                            let y = 345. + place as f32 * 42.;
+                            let y = row + 66. + place as f32 * 42.;
                             let who = if game.players == 1 && n == 1 {
                                 "CPU".into()
                             } else {
@@ -158,14 +162,14 @@ impl Render {
                         let left = x + n as f32 * 140. * size;
                         self.rect(
                             left,
-                            279.,
+                            row,
                             134. * size,
                             52.,
                             if n == 0 { CY } else { 0x070914 },
                         );
                         self.text(
                             left + 14. * size,
-                            297.,
+                            row + 18.,
                             2.05 * size,
                             label,
                             if n == 0 { 0x070914 } else { WHITE },

@@ -51,7 +51,10 @@ fn race_click(
     }
     let size = (width / 520.).min(1.);
     let u = (x - width * 0.5) / size + 210.;
-    if !(279.0..331.).contains(&y) || !(0.0..420.).contains(&u) || u % 140. >= 134. {
+    if !(0.0..52.).contains(&(y - action_row(finished)))
+        || !(0.0..420.).contains(&u)
+        || u % 140. >= 134.
+    {
         return None;
     }
     let keys = if finished {
@@ -268,7 +271,7 @@ fn main() -> Result<(), String> {
                     }
                     let n = game.cars.len();
                     tick(&mut game.cars, t, &controls[..n]);
-                    game.finished = game.cars.iter().all(|c| c.finish.is_some());
+                    game.finished = results_ready(&game.cars);
                 }
             }
         }
@@ -278,7 +281,7 @@ fn main() -> Result<(), String> {
                 !muted
                     && !game.menu
                     && !game.paused
-                    && game.cars[0].finish.is_none()
+                    && game.cars[0].finish_age() < COAST
                     && game.time >= 0.,
             );
         }
@@ -317,7 +320,7 @@ fn pointer_actions_on_all_panels() {
             );
         }
         assert_eq!(
-            race_click((640, 305), (1280, 720), n, false, true),
+            race_click((640, 136), (1280, 720), n, false, true),
             Some(K::N)
         );
         assert_eq!(

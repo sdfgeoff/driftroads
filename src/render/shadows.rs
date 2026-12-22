@@ -74,8 +74,6 @@ fn sun_slots(cars: &[Car]) -> [usize; SUN] {
         slots[id] = (0..id)
             .find(|&other| {
                 slots[other] == other
-                    && c.finish.is_none()
-                    && cars[other].finish.is_none()
                     && sun_center(c).distance_squared(sun_center(&cars[other])) <= 144.
             })
             .unwrap_or(id);
@@ -145,7 +143,7 @@ impl Render {
             if self.rig.reflections {
                 self.timings.begin(&self.gl, "Reflections");
                 for (n, other) in cars.iter().enumerate() {
-                    if n != id && other.finish.is_none() {
+                    if n != id {
                         self.ribbon(other, TINT[n], self.rig.model[n]);
                     }
                 }
@@ -191,7 +189,7 @@ impl Render {
             if spot.is_some_and(|l| n == l.owner) {
                 continue;
             }
-            if let Some(density) = pass.car(c).filter(|_| c.finish.is_none() || n == index) {
+            if let Some(density) = pass.car(c) {
                 self.draw_vehicle(c, n, &self.programs.car_depth, false, density);
             }
         }
