@@ -56,9 +56,18 @@ The design follows the concept sheet. These photos and sections informed how par
 
 ## Runtime export
 
-The master (355,533 triangles before modifiers, 898,097 with the rear quarter at level 3 and other modifiers at viewport settings, excluding lettering) includes extra details and a revised wing position. The game still uses the previous 60,602-triangle GLB. Editing the master leaves that file unchanged. Before replacing the runtime asset, prepare a lighter mesh with runtime texture maps, check the trail sockets against the new wing, and exclude the studio, cameras and demonstration speed display. Blender shader nodes such as procedural grain and bump need conversion for glTF.
+The Blender file stays editable. The exporter runs in a fresh background process for each level and never saves the scene. Use Blender 5.2 with NumPy and Pillow available in Blender’s Python. From the repository root run
 
-The remaining Python utilities support GLB export. `tangents.py` fills missing tangent directions and `headlights.py` attaches spotlights to exported meshes. Run `python3 art/verify.py` from the repository root to validate the shipped Fastback GLB.
+```sh
+blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_fastback.py -- high &&
+blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_fastback.py -- low &&
+cp target/game/fastback.glb target/game/fastback-lod.glb assets/ &&
+python3 art/verify.py && cargo test
+```
+
+1. **Main** has 37,951 triangles. Cycles bakes material colour variation, tangent normals, roughness variation and ambient occlusion at 2048² on the reduced geometry. The exporter transfers shading normals from the body surfaces and draws the instrument and console markings onto a 1024² cutout sheet. The game supplies the speed digits.
+2. **Reflection and distance** has 6,644 triangles. Opaque windows hide the omitted interior. It uses material factors without image textures. Reflections always use this mesh. Camera and shadow passes switch at 24 pixels per metre or below.
+3. **Editing** depends on object and material names. Review the budgets in `export_fastback.py` after renaming parts. Changes to the console layout may require updating the legend projection. Check the in-game dashboard and trail origins after moving the instruments, exhausts or wing.
 
 ## Pivot conventions
 
@@ -72,6 +81,6 @@ Metres in glTF use +Y up and +Z towards the nose. Blender coordinates map as (x,
 | Steering | Z | −28° through +28° |
 | Needle.L / Needle.R | Z | −114° |
 
-The lamp lids follow the hood profile. The projector normals are angled down 29° in the parked pose, leaving a 1° downward beam after deployment. The verification script measures that angle from the exported lens normals and animation quaternions.
+The lamp lids follow the hood profile. The projector lights aim down 29° in the parked pose. The verification script checks the deployed 1° downward beam using the light and hinge rotations.
 
 The exporter also places two red tail spots at the mean positions of the left and right `Tail` lens vertices and a downward underbody spot. Tail geometry must have baked transforms at the scene root. The GLB uses standard `KHR_lights_punctual` colour, intensity, range and cone values. Light `extras` specify the role and shadow resolution, for example `{"role":"tail","shadowResolution":0}`. Valid resolutions are 0 (off), 64, 128 and 256. The shipped cars use 256 for `headlamp`, 0 for both `tail` and `underglow`. Underglow reaches 2 metres. The game multiplies tail intensity by 7.5 under braking and tints underglow by player colour. A `generic` spot has no special behaviour.

@@ -14,6 +14,7 @@ const vec3 team[4] =
 uniform int finish;
 void surface(out vec4 color, out vec3 base, out vec3 emit, out int kind) {
     color = texture(albedoMap, tc);
+    if (int(material.x + .5) == 7 && color.a < .35) discard;
     base = color.rgb * rgb;
     emit = glow * texture(emissiveMap, tc).rgb;
     kind = int(material.x + .5);

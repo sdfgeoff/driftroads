@@ -16,11 +16,11 @@ pub(super) struct Asset {
 }
 pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
     Asset {
-        lods: &[],
+        lods: &[(24., include_bytes!("../../assets/fastback-lod.glb"))],
         glb: include_bytes!("../../assets/fastback.glb"),
         paint: 0x9352dc,
-        engine: vec3(0.667, -0.211, -2.469),
-        tip: vec3(0.977, 0.679, -2.54),
+        engine: vec3(0.617, -0.201, -2.48),
+        tip: vec3(0.968, 0.675, -2.404),
     },
     Asset {
         lods: &[],
@@ -292,9 +292,9 @@ impl Mesh {
                 };
                 for (u, v) in [(-w, -h), (w, -h), (w, h), (-w, h)] {
                     self.vertices.extend([
-                        -0.43 + (digit as f32 - 1.) * 0.052 + x * 0.016 + u,
-                        0.384 + y * 0.031 + v,
-                        0.535,
+                        -0.43 + 0.86 * ((digit as f32 - 1.) * 0.052 + x * 0.016 + u),
+                        0.3837 + (y * 0.031 + v) * 0.925,
+                        0.5335,
                         0.,
                         0.,
                         0.,
@@ -580,6 +580,32 @@ fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
     for group in model.groups.values() {
         assert_eq!(group.len() % 3, 0);
         assert!(group.iter().all(|i| (*i as usize) < n));
+    }
+}
+
+#[test]
+fn fastback_reflection_mesh_preserves_exterior_rig() {
+    let asset = &ASSETS[0];
+    let main = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
+    let bytes = *select(&asset.glb, asset.lods, 0.);
+    let proxy = Mesh::load(&gltf::Gltf::from_slice(bytes).unwrap());
+    let indices = |model: &Mesh| model.groups.values().map(Vec::len).sum::<usize>();
+    assert!(indices(&proxy) * 4 < indices(&main));
+    assert!(proxy.vertices.iter().all(|x| x.is_finite()));
+    assert!(proxy
+        .groups
+        .keys()
+        .all(|m| !m.glass && m.images.iter().all(Option::is_none)));
+    for i in [1, 2, 3, 4, 6] {
+        assert!(proxy.found[i]);
+        assert_eq!(proxy.pivots[i], main.pivots[i]);
+    }
+    assert_eq!(proxy.lamps.len(), main.lamps.len());
+    for lamp in &main.lamps {
+        assert!(proxy
+            .lamps
+            .iter()
+            .any(|l| l.part == lamp.part && l.light.role == lamp.light.role));
     }
 }
 

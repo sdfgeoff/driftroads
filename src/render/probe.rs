@@ -98,11 +98,9 @@ impl Render {
                 if id == local || car.finish.is_some() {
                     continue;
                 }
-                if let Some(density) = pass
-                    .car(car)
-                    .filter(|_| origin.distance_squared(car.p) < 60. * 60.)
-                {
-                    self.draw_vehicle(car, id, &self.programs.probe, false, density);
+                if origin.distance_squared(car.p) < 60. * 60. && pass.car(car).is_some() {
+                    // A nearby rival can straddle the probe. Always use its coarsest mesh.
+                    self.draw_vehicle(car, id, &self.programs.probe, false, 0.);
                 }
             }
             g.enable(gl::BLEND);

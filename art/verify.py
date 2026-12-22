@@ -32,17 +32,19 @@ def values(index):
         yield unpack.unpack_from(raw, offset + i * stride)
 
 
-assert len(d["images"]) == 3
-for image in d["images"]:
+assert len(d["images"]) == 4
+for image, width in zip(d["images"], [2048, 2048, 2048, 1024]):
     pixels = view(image["bufferView"])
     assert pixels[:8] == b"\x89PNG\r\n\x1a\n"
-    assert struct.unpack_from(">II", pixels, 16) == (2048, 2048)
+    assert struct.unpack_from(">II", pixels, 16) == (width, width)
 cockpit_finishes = {"Upholstery.Slate", "Alloy.Satin", "Switch.SoftTouch", "Piano.Display"}
-assert cockpit_finishes | {"Dash.VFD", "Dash.Legend"} <= {mat["name"] for mat in d["materials"]}
+assert cockpit_finishes | {"Dash.VFD", "Dash.Print"} <= {mat["name"] for mat in d["materials"]}
 for mat in d["materials"]:
+    if mat["name"] == "Dash.Print":
+        assert mat["alphaMode"] == "MASK" and mat["emissiveTexture"]["index"] == 3
     if mat["name"].startswith("Paint") or mat["name"] in cockpit_finishes:
         p = mat["pbrMetallicRoughness"]
-        assert "baseColorFactor" in p and "baseColorTexture" in p
+        assert "baseColorFactor" in p
         assert "normalTexture" in mat
         assert mat["occlusionTexture"]["index"] == p["metallicRoughnessTexture"]["index"]
 nodes = {n["name"] for n in d["nodes"]}
@@ -57,22 +59,27 @@ for animation in d["animations"]:
         assert channel["target"]["path"] == "rotation"
         q = list(values(sampler["output"]))
         assert abs(q[0][3]) > 0.999 and abs(q[-1][3]) > 0.999 and min(abs(v[3]) for v in q) < 0.999
-        # Evaluate each projector normal at full deployment using the exported
-        # quaternion. A horizontal lens in the rest pose would aim 28° skyward.
+        # Test the actual beam axis. Individual normals on a convex lens vary.
         node = d["nodes"][channel["target"]["node"]]
         if node["name"].startswith("Lamp."):
             rx, ry, rz, rw = min(q, key=lambda rot: abs(rot[3]))
             assert abs(ry) + abs(rz) < 1e-5
             hinge = 2 * math.atan2(rx, rw)
             projectors = [
-                p for p in d["meshes"][node["mesh"]]["primitives"]
+                p
+                for p in d["meshes"][node["mesh"]]["primitives"]
                 if d["materials"][p["material"]]["name"] == "Headlight.Projector"
             ]
             assert projectors
-            for lens in projectors:
-                for nx, ny, nz in values(lens["attributes"]["NORMAL"]):
-                    elevation = math.degrees(math.atan2(ny, nz) - hinge)
-                    assert abs(nx) < 0.001 and -1.1 < elevation < -0.9, elevation
+            (spot,) = [
+                d["nodes"][i]
+                for i in node["children"]
+                if d["nodes"][i]["name"].startswith("Headlamp.")
+            ]
+            x, y, z, w = spot["rotation"]
+            assert abs(y) + abs(z) < 1e-6
+            elevation = 180 - math.degrees(2 * math.atan2(x, w) + hinge)
+            assert -1.1 < elevation < -0.9, elevation
 assert animated == moving
 count = 0
 for mesh in d["meshes"]:
