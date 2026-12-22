@@ -23,9 +23,15 @@ Open `Fastback.blend` in Blender 5.2. The file contains the high-resolution mode
 
 The three reference cameras use the game comparison angles and horizontal framing. The studio renders at 16∶9 with extra vertical space around the car. In the game, `--match-rear`, `--match-side` and `--match-front` capture the current runtime model.
 
+## Rear quarter
+
+Under **Fastback → Exterior**, select **Rear quarter**. The editable half has 660 quads. Mirror creates the other side and Catmull–Clark subdivision smooths both sides at level 2 in the viewport and 3 in renders. The shoulder, belt crease, intake roll, throat and panel return have named vertex groups for selection in Edit Mode.
+
+The intake vanes are a separate mirrored object. Check their ends and the small pink stripe on Bodywork after changing the aperture. Check frame 31 for door clearance and frames 113 and 130 for the rear and side highlights. The rest of the body still uses the original dense mesh.
+
 ## Runtime export
 
-The 219,437-triangle master includes extra details and a revised wing position. The game still uses the previous 60,602-triangle GLB. Editing the master leaves that file unchanged. Before replacing the runtime asset, prepare a lighter mesh with runtime texture maps, check the trail sockets against the new wing, and exclude the studio, cameras and demonstration speed display. Blender shader nodes such as procedural grain and bump need conversion for glTF.
+The master (213,045 triangles before modifiers, 380,917 at render subdivision, excluding lettering) includes extra details and a revised wing position. The game still uses the previous 60,602-triangle GLB. Editing the master leaves that file unchanged. Before replacing the runtime asset, prepare a lighter mesh with runtime texture maps, check the trail sockets against the new wing, and exclude the studio, cameras and demonstration speed display. Blender shader nodes such as procedural grain and bump need conversion for glTF.
 
 The remaining Python utilities support GLB export. `tangents.py` fills missing tangent directions and `headlights.py` attaches spotlights to exported meshes. Run `python3 art/verify.py` from the repository root to validate the shipped Fastback GLB.
 
