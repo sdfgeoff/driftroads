@@ -71,6 +71,7 @@ impl Lamp {
                 },
             );
         let mut light = self.light;
+        light.up = base.transform_vector3(Vec3::Y);
         light.position = pose.transform_point3(light.position);
         light.direction = pose.transform_vector3(light.direction).normalize();
         let t = ((deployment - 0.55) / 0.4).clamp(0., 1.);
@@ -89,12 +90,14 @@ struct Mesh {
     groups: BTreeMap<Maps, Vec<u32>>,
     pivots: [Vec3; PARTS.len()],
     lamps: Vec<Lamp>,
+    rear: [(Vec3, usize); 2],
     found: [bool; PARTS.len()],
 }
 impl Mesh {
     fn load(file: &gltf::Gltf) -> Self {
         let mut result = Self {
             lamps: vec![],
+            rear: [(Vec3::ZERO, 0); 2],
             vertices: vec![],
             groups: BTreeMap::new(),
             pivots: [Vec3::ZERO; PARTS.len()],
@@ -133,6 +136,9 @@ impl Mesh {
                 self.lamps.push(Lamp {
                     part,
                     light: Light {
+                        owner: 0,
+                        up: Vec3::Y,
+                        headlamp: true,
                         position: world.transform_point3(Vec3::ZERO),
                         direction: world.transform_vector3(Vec3::NEG_Z).normalize(),
                         intensity: Vec3::from_array(source.color()) * source.intensity(),
@@ -198,6 +204,11 @@ impl Mesh {
             let first = (self.vertices.len() / STRIDE) as u32;
             for (p, n) in pos.zip(n) {
                 let point = world.transform_point3(Vec3::from_array(p));
+                if special == 3 {
+                    let (sum, count) = &mut self.rear[usize::from(point.x > 0.)];
+                    *sum += point;
+                    *count += 1;
+                }
                 let normal = (normals * Vec3::from_array(n)).normalize_or_zero();
                 self.vertices.extend(point.to_array());
                 self.vertices.extend_from_slice(&base[..3]);
@@ -297,6 +308,7 @@ pub(super) struct Model {
     batches: Vec<Batch>,
     pivots: [Vec3; PARTS.len()],
     lamps: Vec<Lamp>,
+    rear: [(Vec3, usize); 2],
 }
 unsafe fn texture(g: &gl::Context, w: u32, h: u32, data: &[u8], srgb: bool) -> gl::Texture {
     let id = g.create_texture().unwrap();
@@ -385,6 +397,7 @@ impl Model {
             batches,
             pivots: model.pivots,
             lamps: model.lamps,
+            rear: model.rear,
         }
     }
 }
@@ -392,16 +405,35 @@ impl Render {
     pub(super) fn lights(&self, cars: &[Car], local: usize, studio: bool) -> Vec<Light> {
         let mut lights = Vec::new();
         for (id, c) in cars.iter().enumerate() {
-            if id != local && (studio || c.finish.is_some()) {
+            if (studio && id != local) || (!studio && c.finish.is_some()) {
                 continue;
             }
             let base = car_matrix(c);
             let model = &self.models[self.rig.model[id]];
             for lamp in &model.lamps {
-                let light = lamp.placed(base, model.pivots[lamp.part], self.rig.lamps);
+                let mut light = lamp.placed(base, model.pivots[lamp.part], self.rig.lamps);
                 if light.intensity.length_squared() > 0. {
+                    light.owner = id;
                     lights.push(light);
                 }
+            }
+            // Derive the two emitters from the authored tail lens geometry.
+            for (sum, count) in model.rear {
+                if count == 0 {
+                    continue;
+                }
+                let position = base.transform_point3(sum / count as f32 - Vec3::Z * 0.06);
+                let mut tail = Light::point(
+                    position,
+                    vec3(1., 0.004, 0.008) * if c.braking { 90. } else { 12. },
+                    8.,
+                );
+                tail.owner = id;
+                tail.up = base.transform_vector3(Vec3::Y);
+                tail.direction = base.transform_vector3(vec3(0., -0.35, -1.).normalize());
+                tail.inner = 0.48;
+                tail.outer = 1.14;
+                lights.push(tail);
             }
             if !studio {
                 let tint = TINT[id];
@@ -413,6 +445,8 @@ impl Render {
                 let mut glow =
                     Light::point(base.transform_point3(vec3(0., -0.28, -0.7)), color * 5., 4.);
                 // The underbody casts down toward the deck, away from the interior.
+                glow.owner = id;
+                glow.up = base.transform_vector3(Vec3::Z);
                 glow.direction = base.transform_vector3(Vec3::NEG_Y);
                 glow.inner = 65f32.to_radians();
                 glow.outer = 84f32.to_radians();
@@ -421,15 +455,16 @@ impl Render {
         }
         lights
     }
-    pub(super) unsafe fn draw_vehicle(&self, c: &Car, id: usize, probe: bool, glass: bool) {
+    pub(super) unsafe fn draw_vehicle(
+        &self,
+        c: &Car,
+        id: usize,
+        shader: &program::Program,
+        glass: bool,
+    ) {
         let g = &self.gl;
         let rig = &self.rig;
         let model = &self.models[rig.model[id]];
-        let shader = if probe {
-            &self.programs.probe
-        } else {
-            &self.programs.vehicle
-        };
         shader.bind(g);
         let base = car_matrix(c);
         let rotations = [
@@ -461,9 +496,11 @@ impl Render {
             if b.glass != glass {
                 continue;
             }
-            for (i, &texture) in b.textures.iter().enumerate() {
-                g.active_texture(gl::TEXTURE2 + i as u32);
-                g.bind_texture(gl::TEXTURE_2D, Some(texture));
+            if shader.loc("albedoMap").is_some() {
+                for (i, &texture) in b.textures.iter().enumerate() {
+                    g.active_texture(gl::TEXTURE2 + i as u32);
+                    g.bind_texture(gl::TEXTURE_2D, Some(texture));
+                }
             }
             g.draw_elements(gl::TRIANGLES, b.count, gl::UNSIGNED_INT, b.offset);
         }
@@ -471,6 +508,21 @@ impl Render {
         g.bind_vertex_array(Some(self.stream));
     }
 }
+// Reject a car only if its entire local bounding box is beyond a clip plane.
+// Includes clearance for the wing, deployed lamps and opened doors.
+pub(super) fn in_frustum(camera: Mat4, car: &Car) -> bool {
+    let m = camera * car_matrix(car);
+    let radius = vec3(2.1, 1.15, 2.85);
+    for i in 0..3 {
+        for plane in [m.row(3) + m.row(i), m.row(3) - m.row(i)] {
+            if plane.w + plane.truncate().abs().dot(radius) < 0. {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 pub(super) fn car_matrix(c: &Car) -> Mat4 {
     Mat4::from_rotation_translation(c.rotation(), c.p + c.road.up() * 0.83)
 }
@@ -523,6 +575,9 @@ fn asset_headlights_follow_hinges_and_car_orientation() {
     for (index, asset) in ASSETS.iter().enumerate() {
         let file = gltf::Gltf::from_slice(asset.glb).unwrap();
         let mesh = Mesh::load(&file);
+        for (sum, n) in mesh.rear {
+            assert!(n > 0 && sum.z / (n as f32) < -1.5);
+        }
         let popup = matches!(index, 0 | 2 | 4);
         assert_eq!(mesh.lamps.len(), if popup { 2 } else { 4 });
         let mut sum = 0.;
@@ -545,5 +600,24 @@ fn asset_headlights_follow_hinges_and_car_orientation() {
             sum += on.intensity.z;
         }
         assert!((sum - 4800.).abs() < 0.01);
+    }
+}
+
+#[test]
+fn face_culling_keeps_straddling_cars() {
+    let mut car = Car::new(0.);
+    let projection = Mat4::perspective_rh_gl(std::f32::consts::FRAC_PI_2, 1., 0.08, 60.);
+    for mirror in [1., -1.] {
+        let camera = Mat4::from_scale(vec3(mirror, 1., 1.)) * projection;
+        for (x, z, visible) in [
+            (0., -10., true),
+            (11., -10., true),
+            (20., -10., false),
+            (0., 10., false),
+            (0., -70., false),
+        ] {
+            car.p = vec3(x, 0., z);
+            assert_eq!(in_frustum(camera, &car), visible);
+        }
     }
 }

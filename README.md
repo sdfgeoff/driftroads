@@ -38,9 +38,9 @@ Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired b
 
 ## Vehicle rendering
 
-The [renderer guide](assets/shaders/README.md) covers clustered forward lighting, reflections and changing the background. Run `DRIFTROADS_SKY=polar cargo run --release` to preview a second sky. Shader sources, tracks and sky presets use `include_str!`. Models and fonts use `include_bytes!`. Rebuild after editing these files.
+The [renderer guide](assets/shaders/README.md) covers clustered forward lighting, reflections and changing the background. Each map selects a sky in [tracks.json](assets/tracks.json). Try Orbital for the polar sky. Shader sources, tracks and sky presets use `include_str!`. Models and fonts use `include_bytes!`. Rebuild after editing these files.
 
-The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. It drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each viewport captures the track, buildings, nearby rivals and trails around its local car. All cars in that viewport share a 128-pixel-per-face capture.
+The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. It drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each car captures the track, buildings, nearby rivals and trails once per frame at 128 pixels per face. Every viewport samples the same capture for that car. Settings lets you switch to sky-only reflections and independently disable race shadows for the current session.
 
 1. Choose Inspect on the Fastback selection screen. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. In a race, C switches between the chase camera and cockpit. H toggles the headlights. The camera and lights are shared in split screen.
@@ -59,9 +59,9 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 
 | Output | Options |
 | --- | --- |
-| Menus | `--menu`, `--controls`, `--map`, `--vertigo`, `--orbital`, `--switchback`, `--barriers` |
+| Menus | `--settings`, `--menu`, `--controls`, `--map`, `--vertigo`, `--orbital`, `--switchback`, `--barriers` |
 | Vehicle picker and inspection | `--cars`, `--cars2`, `--cars3`, `--cars4`, `--garage`, `--front`, `--interior`, `--console` |
-| Race | `--solo`, `--split`, `--three`, `--four`, `--gap`, `--obstacle`, `--driver`, `--loop`, `--inverted`, `--climb` |
+| Race | `--beam`, `--solo`, `--split`, `--three`, `--four`, `--gap`, `--obstacle`, `--driver`, `--loop`, `--inverted`, `--climb` |
 | Staged finishes | `--waiting`, `--results` |
 | Silent video | `--lineup`, `--tour` |
 | Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel` |
@@ -69,3 +69,10 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 Stills overwrite `target/preview.ppm`. Add `--lights-off` after a still option to check a scene without headlights. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz mono float samples to `target/motor.f32`. Treat `target/` as disposable build output.
 
 The bundled Chakra Petch Bold Italic font uses the [SIL Open Font License](assets/OFL.txt).
+
+
+## Performance
+
+Run `cargo run --release -- --benchmark` for 1, 2 and 4 views on First Light with AI driving identical Fastbacks. Compare with `--benchmark --sky-only --no-shadows`. Both modifiers also work for stills. Use `--beam` with and without `--no-shadows` to check the road behind the first barricade.
+
+The benchmark prints the OpenGL device, drawable size and sample count. It advances two physics steps per rendered frame, discards 30 warmup frames, then times 180 frames including simulation, UI and GPU completion via `glFinish`. It excludes display presentation, audio and input. Frame rate is the reciprocal of mean frame time. It measures this specific opening section, which keeps several detailed cars close together.

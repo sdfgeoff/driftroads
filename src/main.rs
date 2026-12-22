@@ -1,4 +1,5 @@
 mod audio;
+mod benchmark;
 mod capture;
 mod pads;
 mod race;
@@ -93,7 +94,12 @@ impl Session {
     }
 }
 fn main() -> Result<(), String> {
-    let mut capture = capture::Capture::requested()?;
+    let bench = std::env::args().nth(1).as_deref() == Some("--benchmark");
+    let mut capture = if bench {
+        None
+    } else {
+        capture::Capture::requested()?
+    };
     let reel = capture.as_ref().is_some_and(capture::Capture::video);
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
@@ -129,6 +135,19 @@ fn main() -> Result<(), String> {
             video.gl_get_proc_address(s).cast()
         }))
     };
+    if bench || capture.is_some() {
+        for option in std::env::args().skip(2) {
+            match option.as_str() {
+                "--sky-only" => r.rig.reflections = false,
+                "--no-shadows" => r.rig.shadows = false,
+                _ => {}
+            }
+        }
+    }
+    if bench {
+        benchmark::run(&mut r, window.drawable_size());
+        return Ok(());
+    }
     let mut motor = audio::Motor::open(&sdl);
     let mut muted = false;
     let mut pads = pads::Pads::new(&sdl);

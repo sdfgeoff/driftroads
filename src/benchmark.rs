@@ -1,0 +1,49 @@
+//! Measure completed frames, excluding presentation, startup and shader warmup.
+use super::*;
+use glow::HasContext;
+
+pub fn run(r: &mut Render, size: (u32, u32)) {
+    unsafe {
+        println!(
+            "{} | {}x{} | {} samples",
+            r.gl.get_parameter_string(glow::RENDERER),
+            size.0,
+            size.1,
+            r.gl.get_parameter_i32(glow::SAMPLES)
+        );
+    }
+    println!(
+        "Dynamic reflections {} | shadows {}",
+        r.rig.reflections, r.rig.shadows
+    );
+    for players in [1, 2, 4] {
+        let mut game = Session::menu(players, 0);
+        game.start(r);
+        game.time = 0.;
+        let t = &TRACKS[0];
+        let mut times = Vec::new();
+        for frame in 0..210 {
+            let now = Instant::now();
+            for _ in 0..2 {
+                let keys: Vec<_> = game.cars.iter().map(|c| c.ai(t)).collect();
+                tick(&mut game.cars, t, keys);
+                game.time += DT;
+                r.rig.advance(DT);
+            }
+            r.frame(&game, size);
+            unsafe {
+                r.gl.finish();
+            }
+            if frame >= 30 {
+                times.push(now.elapsed().as_secs_f64() * 1000.);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        let mean = times.iter().sum::<f64>() / times.len() as f64;
+        println!(
+            "{players}P {:.1} fps | mean {mean:.2} ms | p95 {:.2} ms",
+            1000. / mean,
+            times[170]
+        );
+    }
+}

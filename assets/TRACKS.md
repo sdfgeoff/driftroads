@@ -18,7 +18,7 @@ Each entry in [tracks.json](tracks.json) describes one point-to-point course. Ed
 }
 ```
 
-Set the optional `sky` field alongside `width` to a name from [skies.json](skies.json), such as `polar`. Courses without this field use `sunset`. See the [renderer guide](shaders/README.md) for preview options.
+Set the optional `sky` field alongside `width` to a name from [skies.json](skies.json), such as `polar`. Courses without this field use `sunset`. See the [renderer guide](shaders/README.md) for sky authoring.
 
 ## Connecting pieces
 

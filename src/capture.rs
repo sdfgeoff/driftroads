@@ -41,9 +41,9 @@ impl Capture {
             "--vertigo-reel" => Mode::Race("VERTIGO"),
             "--menu" | "--map" | "--vertigo" | "--orbital" | "--loop" | "--inverted"
             | "--climb" | "--cars" | "--cars2" | "--cars3" | "--cars4" | "--four" | "--three"
-            | "--switchback" | "--barriers" | "--results" | "--waiting" | "--obstacle"
-            | "--controls" | "--split" | "--solo" | "--gap" | "--garage" | "--front"
-            | "--interior" | "--console" | "--driver" => Mode::Still(arg),
+            | "--switchback" | "--barriers" | "--results" | "--waiting" | "--beam"
+            | "--obstacle" | "--settings" | "--controls" | "--split" | "--solo" | "--gap"
+            | "--garage" | "--front" | "--interior" | "--console" | "--driver" => Mode::Still(arg),
             _ => return Err(format!("Unknown preview option {arg}")),
         };
         std::fs::create_dir_all("target").map_err(|e| e.to_string())?;
@@ -98,6 +98,7 @@ impl Capture {
                     | "--three"
                     | "--waiting"
                     | "--results"
+                    | "--beam"
                     | "--obstacle"
                     | "--loop"
                     | "--inverted"
@@ -107,7 +108,7 @@ impl Capture {
                 "--switchback" => course("SWITCHBACK"),
                 "--vertigo" => course("VERTIGO"),
                 "--orbital" | "--loop" | "--inverted" | "--climb" => course("ORBITAL"),
-                "--barriers" | "--obstacle" => course("BARRICADE"),
+                "--barriers" | "--beam" | "--obstacle" => course("BARRICADE"),
                 _ => 0,
             };
             r.rig.select_map(game.level);
@@ -119,6 +120,7 @@ impl Capture {
                     "--loop" => 50.,
                     "--inverted" => 313.,
                     "--climb" => 215.,
+                    "--beam" => 174.,
                     "--obstacle" => 105.,
                     _ => 102.,
                 };
@@ -127,9 +129,18 @@ impl Capture {
                     car.place(track, start, car.p.x);
                     car.v = car.road.forward() * 61.;
                 }
-                for _ in 0..93 {
-                    let keys: Vec<_> = game.cars.iter().map(|c| c.ai(track)).collect();
-                    tick(&mut game.cars, track, keys);
+                if name == "--beam" {
+                    game.cars[0].place(track, start, -2.);
+                    game.cars[0].braking = true;
+                    game.cars[1].place(track, start + 5., 4.);
+                    for car in &mut game.cars {
+                        car.v = glam::Vec3::ZERO;
+                    }
+                } else {
+                    for _ in 0..93 {
+                        let keys: Vec<_> = game.cars.iter().map(|c| c.ai(track)).collect();
+                        tick(&mut game.cars, track, keys);
+                    }
                 }
                 game.time = game.cars[0].distance / 38.;
                 if matches!(name, "--waiting" | "--results") {

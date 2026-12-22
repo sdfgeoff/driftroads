@@ -10,6 +10,7 @@ pub enum Page {
     Cars,
     Inspect,
     Controls,
+    Settings,
 }
 use Page::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +57,8 @@ fn picker(width: f32, i: usize) -> [f32; 4] {
     }
 }
 pub struct Rig {
+    pub reflections: bool,
+    pub shadows: bool,
     pub page: Page,
     pub player: usize,
     pub paint: [usize; 4],
@@ -80,6 +83,8 @@ impl Default for Rig {
     fn default() -> Self {
         Self {
             page: Mode,
+            reflections: true,
+            shadows: true,
             player: 0,
             paint: [0, 1, 2, 3],
             model: [0; 4],
@@ -139,6 +144,7 @@ impl Rig {
             "--map" | "--vertigo" | "--orbital" | "--switchback" | "--barriers" => Map,
             "--cars" | "--cars2" | "--cars3" | "--cars4" => Cars,
             "--controls" => Controls,
+            "--settings" => Settings,
             _ => Mode,
         };
 
@@ -171,6 +177,7 @@ impl Rig {
         (self.page, self.selected) = match self.page {
             Mode => (Mode, 0),
             Controls => (Mode, 4),
+            Settings => (Mode, 5),
             Map => (Mode, players - 1),
             Cars => {
                 self.ready = [false; 4];
@@ -233,7 +240,16 @@ impl Rig {
                     self.page = Controls;
                     self.selected = 0;
                 }
+                5 => {
+                    self.page = Settings;
+                    self.selected = 0;
+                }
                 _ => return Action::Quit,
+            },
+            Settings => match n {
+                0 => self.reflections ^= true,
+                1 => self.shadows ^= true,
+                _ => self.back(*players, *level),
             },
             Map if n < TRACKS.len() => {
                 *level = n;
@@ -255,7 +271,8 @@ impl Rig {
     }
     fn rows(&self) -> usize {
         match self.page {
-            Mode => 6,
+            Mode => 7,
+            Settings => 3,
             Cars => 0,
             Map => TRACKS.len() + 1,
             Controls => 1,
@@ -289,6 +306,10 @@ impl Rig {
             Inspect => {
                 let d = (width / 5.).min(176.);
                 [(width - d * 5.) / 2. + d * n as f32, 641., d - 6., 54.]
+            }
+            Settings => {
+                let w = width.min(520.) - 32.;
+                [(width - w) * 0.5, 255. + n as f32 * 78., w, 58.]
             }
             Controls => [width / 2. - 110., 611., 220., 55.],
         }
@@ -647,6 +668,10 @@ impl Render {
                     width,
                 );
             }
+            Settings => {
+                self.rect(0., 0., width, 720., 0x050715);
+                self.text(left, 152., 4.5 * (w / 440.).min(1.), "SETTINGS", WHITE);
+            }
             Controls => {
                 self.rect(0., 0., width, 720., 0x050715);
                 let s = (width / 1140.).min(1.);
@@ -731,10 +756,24 @@ impl Render {
                     "3 players",
                     "4 players",
                     "Controls",
+                    "Settings",
                     "Quit",
                 ][i],
                 Map => TRACKS.get(i).map_or("Back", |t| t.name.as_str()),
                 Controls => "Back",
+                Settings => [
+                    if self.rig.reflections {
+                        "Reflections   /   Dynamic"
+                    } else {
+                        "Reflections   /   Sky only"
+                    },
+                    if self.rig.shadows {
+                        "Shadows   /   On"
+                    } else {
+                        "Shadows   /   Off"
+                    },
+                    "Back",
+                ][i],
                 Inspect => [
                     "Left door",
                     "Right door",
@@ -750,7 +789,7 @@ impl Render {
                 ][i],
                 Cars => unreachable!(),
             };
-            if focus || page == Inspect {
+            if focus || page == Inspect || page == Settings {
                 let a = vec3(x + 6., y, 0.);
                 let b = a + Vec3::X * (w - 6.);
                 let d = vec3(-9., h, 0.);
@@ -882,6 +921,19 @@ mod tests {
                 assert_eq!(r.paint[id], (id + 1) % 4);
             }
         }
+    }
+    #[test]
+    fn settings_stay_independent_across_race_start() {
+        let mut r = Rig::default();
+        let (mut l, mut n) = (0, 1);
+        for (x, y) in [(145, 600), (640, 280)] {
+            r.navigate(&click(x, y), (1280, 720), &mut l, &mut n);
+        }
+        assert_eq!(r.page, Settings);
+        assert!(!r.reflections && r.shadows);
+        r.navigate(&click(640, 350), (1280, 720), &mut l, &mut n);
+        r.start();
+        assert!(!r.shadows && !r.reflections);
     }
     #[test]
     fn mouse_controls_page_returns_to_mode_select() {

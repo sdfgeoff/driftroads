@@ -4,7 +4,7 @@ use super::*;
 
 const SIZE: i32 = 128;
 pub(super) struct Probe {
-    texture: gl::Texture,
+    pub(super) texture: gl::Texture,
     framebuffer: gl::Framebuffer,
 }
 impl Probe {
@@ -55,19 +55,12 @@ impl Probe {
 }
 
 impl Render {
-    pub(super) unsafe fn capture(
-        &self,
-        origin: Vec3,
-        viewport: [i32; 4],
-        solid: i32,
-        cars: &[Car],
-        local: usize,
-    ) {
+    pub(super) unsafe fn capture(&self, origin: Vec3, solid: i32, cars: &[Car], local: usize) {
         let g = &self.gl;
         g.active_texture(gl::TEXTURE1);
         // Never sample a texture attached to the active draw target.
         g.bind_texture(gl::TEXTURE_CUBE_MAP, None);
-        g.bind_framebuffer(gl::FRAMEBUFFER, Some(self.probe.framebuffer));
+        g.bind_framebuffer(gl::FRAMEBUFFER, Some(self.probes[local].framebuffer));
         g.viewport(0, 0, SIZE, SIZE);
         g.clear_color(0., 0., 0., 0.);
         g.enable(gl::DEPTH_TEST);
@@ -86,7 +79,7 @@ impl Render {
                 gl::FRAMEBUFFER,
                 gl::COLOR_ATTACHMENT0,
                 gl::TEXTURE_CUBE_MAP_POSITIVE_X + face as u32,
-                Some(self.probe.texture),
+                Some(self.probes[local].texture),
                 0,
             );
             debug_assert_eq!(
@@ -104,8 +97,8 @@ impl Render {
                 if id == local || car.finish.is_some() {
                     continue;
                 }
-                if origin.distance_squared(car.p) < 60. * 60. {
-                    self.draw_vehicle(car, id, true, false);
+                if origin.distance_squared(car.p) < 60. * 60. && vehicle::in_frustum(view, car) {
+                    self.draw_vehicle(car, id, &self.programs.probe, false);
                 }
             }
             g.enable(gl::BLEND);
@@ -117,11 +110,10 @@ impl Render {
         g.depth_mask(true);
         g.disable(gl::BLEND);
         g.bind_framebuffer(gl::FRAMEBUFFER, None);
-        let [vx, vy, w, h] = viewport;
-        g.viewport(vx, vy, w, h);
+
         // Drawing a rival resets the active texture unit to zero.
         g.active_texture(gl::TEXTURE1);
-        g.bind_texture(gl::TEXTURE_CUBE_MAP, Some(self.probe.texture));
+        g.bind_texture(gl::TEXTURE_CUBE_MAP, Some(self.probes[local].texture));
         g.generate_mipmap(gl::TEXTURE_CUBE_MAP);
         g.active_texture(gl::TEXTURE0);
     }

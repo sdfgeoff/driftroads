@@ -6,6 +6,7 @@ uniform vec4 screen;
 #include "cluster.glsl"
 uniform int cabin, studio;
 uniform samplerCube probe;
+uniform bool dynamicProbe;
 uniform vec3 eye;
 vec3 softboxes(vec3 r, float rough) {
     float blur = .018 + rough * .24;
@@ -60,7 +61,7 @@ void main() {
     if (studio == 1)
         env = softboxes(r, rough);
     else {
-        vec4 reflected = textureLod(probe, r, rough * 5.);
+        vec4 reflected = dynamicProbe ? textureLod(probe, r, rough * 5.) : vec4(0.);
         vec3 distant = mix(skyColor(r), horizon, rough * .55);
         env = distant * (1. - .87 * reflected.a) + reflected.rgb * (.65 + 3.5 * reflected.rgb);
     }
@@ -71,6 +72,10 @@ void main() {
         vec3(2., 1.48, 1.7) * direct(n, v, normalize(vec3(.52, .78, .24)), base, f0, rough, metal);
     linear +=
         vec3(.44, .92, 1.8) * direct(n, v, normalize(vec3(-.8, .45, -.3)), base, f0, rough, metal);
+    if (studio == 0) {
+        linear += visibility(sunIndex,world) * vec3(2.6,1.8,1.4) *
+                  direct(n,v,normalize(sun),base,f0,rough,metal);
+    }
     if (kind == 1) {
         float stripe = exp(-abs(r.y - .42 - .13 * r.x) * 27.);
         linear += env * fresnel(vec3(.04), dot(n, v)) * .42 + stripe * vec3(.27, .35, .55);

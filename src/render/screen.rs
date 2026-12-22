@@ -17,6 +17,9 @@ impl Render {
         } else {
             game.players
         };
+        if !game.menu {
+            self.prepare_race(t, cars);
+        }
         let order = standings(cars);
         for i in 0..count {
             let id = if game.menu && self.rig.page == Page::Inspect {
@@ -29,7 +32,7 @@ impl Render {
             let [x, y, vw, vh] = viewport(i, count, (w, h));
             let width = 720. * vw as f32 / vh as f32;
             let bottom = h as i32 - y - vh;
-            if game.menu && matches!(self.rig.page, Page::Map | Page::Controls) {
+            if game.menu && matches!(self.rig.page, Page::Map | Page::Controls | Page::Settings) {
                 unsafe {
                     self.gl.viewport(x, bottom, vw, vh);
                 }

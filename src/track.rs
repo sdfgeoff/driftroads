@@ -121,15 +121,7 @@ pub struct Track {
 pub static TRACKS: LazyLock<Vec<Track>> = LazyLock::new(|| {
     let list: Vec<Course> =
         serde_json::from_str(include_str!("../assets/tracks.json")).expect("track asset list");
-    let sky_override = std::env::var("DRIFTROADS_SKY").ok();
-    list.into_iter()
-        .map(|mut course| {
-            if sky_override.is_some() {
-                course.sky = sky_override.clone();
-            }
-            Track::compile(course)
-        })
-        .collect()
+    list.into_iter().map(Track::compile).collect()
 });
 
 impl Track {

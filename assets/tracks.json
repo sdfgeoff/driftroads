@@ -1,6 +1,6 @@
 [
   {
-    "name": "FIRST LIGHT", "width": 12,
+    "name": "FIRST LIGHT", "sky": "sunset", "width": 12,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 96},
@@ -21,7 +21,7 @@
     ]
   },
   {
-    "name": "VOLT SWITCH", "width": 10,
+    "name": "VOLT SWITCH", "sky": "polar", "width": 10,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 90},
@@ -50,7 +50,7 @@
     ]
   },
   {
-    "name": "AIR MAIL", "width": 9,
+    "name": "AIR MAIL", "sky": "sunset", "width": 9,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 90},
@@ -85,7 +85,7 @@
     ]
   },
   {
-    "name": "KNIFE EDGE", "width": 7,
+    "name": "KNIFE EDGE", "sky": "polar", "width": 7,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 104},
@@ -108,7 +108,7 @@
     ]
   },
   {
-    "name": "AFTERBURN", "width": 8,
+    "name": "AFTERBURN", "sky": "sunset", "width": 8,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 110},
@@ -147,7 +147,7 @@
     ]
   },
   {
-    "name": "SWITCHBACK", "width": 9,
+    "name": "SWITCHBACK", "sky": "polar", "width": 9,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 117},
@@ -172,7 +172,7 @@
     ]
   },
   {
-    "name": "BARRICADE", "width": 12,
+    "name": "BARRICADE", "sky": "sunset", "width": 12,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 105},
@@ -205,7 +205,7 @@
     ]
   },
   {
-    "name": "ORBITAL", "width": 12,
+    "name": "ORBITAL", "sky": "polar", "width": 12,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 110},
@@ -230,7 +230,7 @@
     ]
   },
   {
-    "name": "VERTIGO", "width": 12,
+    "name": "VERTIGO", "sky": "sunset", "width": 12,
     "assets": [
       {"Scenery": "Skyline"},
       {"Straight": 98},

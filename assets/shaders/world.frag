@@ -4,7 +4,7 @@ in vec2 uv;
 in vec3 rgb;
 uniform vec4 screen;
 in vec3 world;
-uniform vec3 eye, horizon;
+uniform vec3 eye, horizon, sun;
 #include "cluster.glsl"
 void main() {
     vec2 p = (gl_FragCoord.xy - screen.xy) / screen.zw;
@@ -22,6 +22,10 @@ void main() {
         n = -n;
     float depth = 1. / gl_FragCoord.w;
     vec3 light = localLighting(world, n, v, depth, .52);
-    c += sqrt(light / (light + vec3(8.))) * (.35 + rgb);
+    float daylight = visibility(sunIndex, world) * max(dot(n,normalize(sun)),0.);
+    c += daylight * vec3(.13,.084,.062) * (.35 + rgb);
+    // Keep the hazard stripes legible even at the centre of a beam.
+    float response = uv.x > .5 ? .35 : .15;
+    c += sqrt(light / (light + vec3(8.))) * (response + rgb * .78);
     frag = vec4(mix(c, horizon, smoothstep(30., 265., depth)), 1.);
 }

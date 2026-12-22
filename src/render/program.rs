@@ -7,6 +7,8 @@ pub(super) struct Program {
     uniforms: HashMap<String, gl::UniformLocation>,
 }
 pub(super) struct Programs {
+    pub car_depth: Program,
+    pub world_depth: Program,
     pub sky: Program,
     pub studio: Program,
     pub world: Program,
@@ -32,6 +34,8 @@ impl Programs {
             };
         }
         Self {
+            car_depth: link!(mesh, "depth.frag"),
+            world_depth: link!(stream, "depth.frag"),
             sky: link!(stream, "sky.frag"),
             studio: link!(stream, "studio.frag"),
             world: link!(stream, "world.frag"),
@@ -91,6 +95,7 @@ impl Program {
             "emissiveMap",
             "lightIndices",
             "lightData",
+            "shadowAtlas",
         ]
         .iter()
         .enumerate()
