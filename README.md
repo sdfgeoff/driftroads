@@ -29,7 +29,7 @@ The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves,
 ## Speed and jump timing
 
 1. Tap to make small steering corrections. Hold to reach full steering lock. Cars cruise at 216 km/h. Hold throttle to reach the speed shown in the picker. Grip determines how quickly momentum follows the nose. Tap overdrive on the road to spend one of four charges. The multiplier applies to throttle speed and the duration is in seconds. Release and tap again after the burst ends. Braking cancels the burst and slows the car to 86 km/h.
-2. Jump during the final eight metres before a gap and land safely to earn a full burst of overdrive. At cruising speed you travel about 48 metres in the air. On a 33-metre gap that leaves roughly a quarter of a second to take off.
+2. You can jump until the tail clears the takeoff edge, and the nose can catch the far lip. At cruising speed you travel about 48 metres in the air. Landing never triggers overdrive.
 3. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
 
 ## Instruments and trails

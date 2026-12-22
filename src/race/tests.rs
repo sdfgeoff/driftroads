@@ -47,7 +47,12 @@ fn miss() {
     let mut c = Car::new(-20.);
     let t = &TRACKS[0];
     c.place(t, t.gaps[0].0, 0.);
-    for _ in 0..193 {
+    c.v = c.road.forward() * 60.;
+    for _ in 0..6 {
+        c.step(t, Input::default());
+    }
+    assert!(c.wait > 0.);
+    while c.wait > 0. {
         c.step(&TRACKS[0], Input::default())
     }
     assert_eq!(c.distance, t.gaps[0].1 + 4.);
@@ -77,7 +82,7 @@ fn duels_finish_on_every_track() {
 
 #[test]
 fn falls_below_the_road_before_reset() {
-    let mut c = Car::new(13.);
+    let mut c = Car::new(13.5);
     c.v.z = 72.;
     for _ in 0..60 {
         c.step(&TRACKS[0], Input::default());
@@ -85,7 +90,7 @@ fn falls_below_the_road_before_reset() {
     assert!(c.wait > 0. && c.p.y < -3. && c.bank.abs() > 1.);
 }
 #[test]
-fn late_launch_rewards_only_a_successful_landing() {
+fn late_launch_never_triggers_overdrive() {
     let t = &TRACKS[0];
     for (speed, success) in [(72., true), (19., false)] {
         let mut c = Car::new(-20.);
@@ -100,7 +105,8 @@ fn late_launch_rewards_only_a_successful_landing() {
                 },
             );
         }
-        assert_eq!(c.boost > 0., success);
+        assert_eq!(c.boost, 0.);
+        assert_eq!(c.charge, 4.);
         assert_eq!(c.wait > 0., !success);
     }
 }
@@ -484,7 +490,7 @@ fn selected_chassis_controls_speed_and_overdrive_through_respawn() {
         }
         assert!((c.speed() / 3.6 - 24.).abs() < 0.01);
         assert_eq!(c.boost, 0.);
-        c.fall(10.);
+        c.fall(10., 0.);
         for _ in 0..200 {
             c.step(t, Input::default());
         }
@@ -511,4 +517,70 @@ fn tight_courses_reward_lifting_off() {
         }
         assert!(c.falls > 0, "{} was cleared at continuous throttle", t.name);
     }
+}
+
+#[test]
+fn last_contact_depends_on_chassis_and_heading() {
+    let t = &TRACKS[0];
+    let (start, end) = t.gaps[0];
+    for chassis in &CHASSIS {
+        let mut c = Car::new(0.);
+        c.chassis = chassis;
+        let [w, tail, nose] = chassis.footprint;
+        for side in [-1., 1.] {
+            assert!(c.supported(t, side * (t.width + w - 0.01)));
+            assert!(!c.supported(t, side * (t.width + w + 0.01)));
+        }
+        c.distance = start + tail - 0.01;
+        assert!(c.supported(t, 0.));
+        c.distance += 0.02;
+        assert!(!c.supported(t, 0.));
+        c.distance = end - nose + 0.01;
+        assert!(c.supported(t, 0.));
+        c.distance -= 0.02;
+        assert!(!c.supported(t, 0.));
+        c.distance = end - 2.;
+        c.yaw = std::f32::consts::FRAC_PI_4;
+        assert!(c.supported(t, 0.));
+        assert!(!c.supported(t, t.width + 0.5));
+        c.distance = 40.;
+        c.yaw = std::f32::consts::FRAC_PI_2;
+        assert!(c.supported(t, t.width + 2.));
+    }
+}
+
+#[test]
+fn can_launch_after_the_centre_passes_the_lip() {
+    let t = &TRACKS[0];
+    let (start, end) = t.gaps[0];
+    let mut c = Car::new(0.);
+    c.place(t, start, 0.);
+    c.v = c.road.forward() * 60.;
+    for i in 0..105 {
+        c.step(
+            t,
+            Input {
+                jump: i == 4,
+                ..Default::default()
+            },
+        );
+        assert_eq!(c.wait, 0.);
+    }
+    assert!(c.distance > end && !c.air && c.boost == 0.);
+}
+
+#[test]
+fn tumbles_follow_the_edge_and_vary_on_repeat() {
+    let t = &TRACKS[0];
+    let tumble = |side: f32, falls| {
+        let mut c = Car::new(side * (t.width + 1.5));
+        c.v.z = 60.;
+        c.falls = falls;
+        c.step(t, Input::default());
+        c.tumble
+    };
+    let right = tumble(1., 0);
+    assert!(right.z < 0. && tumble(-1., 0).z > 0.);
+    assert_ne!(right, tumble(1., 1));
+    assert_eq!(right, tumble(1., 0));
 }

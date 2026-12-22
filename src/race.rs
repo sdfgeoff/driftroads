@@ -30,6 +30,8 @@ impl TrailPoint {
 #[derive(Debug)]
 pub struct Chassis {
     pub name: &'static str,
+    // Closed exterior bounds in metres, half-width, tail reach, nose reach.
+    footprint: [f32; 3],
     pub turn_rate: f32,
     pub acceleration: f32,
     pub cruise: f32,
@@ -40,6 +42,7 @@ pub struct Chassis {
 }
 pub const FASTBACK: Chassis = Chassis {
     name: "Fastback Tuner",
+    footprint: [1.31, 2.50, 2.50],
     turn_rate: 2.0,
     acceleration: 48.,
     cruise: 60.,
@@ -52,6 +55,7 @@ pub static CHASSIS: [Chassis; 5] = [
     FASTBACK,
     Chassis {
         name: "Longbow",
+        footprint: [1.23, 2.48, 2.58],
         throttle_speed: 83.,
         grip: 7.5,
         multiplier: 1.18,
@@ -60,6 +64,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Crossfire",
+        footprint: [1.24, 2.48, 2.42],
         throttle_speed: 72.,
         grip: 14.,
         multiplier: 1.38,
@@ -68,6 +73,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Revenant",
+        footprint: [1.28, 2.48, 2.52],
         throttle_speed: 80.,
         grip: 9.,
         multiplier: 1.24,
@@ -76,6 +82,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Sundowner",
+        footprint: [1.19, 2.48, 2.37],
         throttle_speed: 74.,
         grip: 11.,
         multiplier: 1.25,
@@ -108,6 +115,8 @@ pub struct Car {
     pub finish: Option<f32>,
     elapsed: f32,
     pub bank: f32,
+    pitch: f32,
+    tumble: Vec3,
     pub wait: f32,
     pub exploded: bool,
     pub boost: f32,
@@ -115,7 +124,6 @@ pub struct Car {
     pub flap: f32,
     pub braking: bool,
     boost_held: bool,
-    pub timed: bool,
     pub impact: f32,
     pub air: bool,
     pub trail: VecDeque<TrailPoint>,
@@ -148,7 +156,7 @@ impl Car {
         self.road.rot * Quat::from_rotation_y(self.yaw)
     }
     pub fn rotation(&self) -> Quat {
-        self.facing() * Quat::from_rotation_z(self.bank)
+        self.facing() * Quat::from_rotation_x(self.pitch) * Quat::from_rotation_z(self.bank)
     }
     pub fn height(&self) -> f32 {
         self.road.local(self.p).y
@@ -263,6 +271,42 @@ impl Car {
             brake: braking,
         }
     }
+    // Clip the footprint to the road's side edges before testing the two
+    // lips of a gap. A corner past the side cannot support a diagonal landing.
+    fn supported(&self, t: &Track, x: f32) -> bool {
+        let s = self.distance;
+        if x.abs() <= t.width && s >= -6. && t.gap(s).is_none() {
+            return true;
+        }
+        let [half_width, tail, nose] = self.chassis.footprint;
+        let (sin, cos) = self.yaw.sin_cos();
+        let point = |u: f32, v: f32| (x + cos * u + sin * v, s - sin * u + cos * v);
+        let mut a = point(-half_width, -tail);
+        let mut lo = f32::INFINITY;
+        let mut hi = f32::NEG_INFINITY;
+        let mut include = |z: f32| {
+            lo = lo.min(z);
+            hi = hi.max(z);
+        };
+        for b in [
+            point(half_width, -tail),
+            point(half_width, nose),
+            point(-half_width, nose),
+            a,
+        ] {
+            if b.0.abs() <= t.width {
+                include(b.1);
+            }
+            for edge in [-t.width, t.width] {
+                if (a.0 < edge) != (b.0 < edge) {
+                    include(a.1 + (b.1 - a.1) * ((edge - a.0) / (b.0 - a.0)));
+                }
+            }
+            a = b;
+        }
+        lo = lo.max(-6.);
+        hi >= lo && !t.gaps.iter().any(|&(start, end)| lo > start && hi < end)
+    }
     fn step(&mut self, t: &Track, k: Input) {
         if self.wait > 0. {
             self.wait -= DT;
@@ -271,8 +315,9 @@ impl Car {
                 self.v *= 1. - DT * 3.;
                 self.v -= Vec3::Y * 36. * DT;
                 self.p += self.v * DT;
-                self.bank += DT * 3.2;
-                self.yaw += DT * 1.4;
+                self.pitch += DT * self.tumble.x;
+                self.yaw += DT * self.tumble.y;
+                self.bank += DT * self.tumble.z;
                 self.thrust = 0.;
                 self.trail.pop_back();
             }
@@ -324,10 +369,6 @@ impl Car {
         self.camera_yaw += lag.sin().atan2(lag.cos()) * DT * 12.;
         self.bank += (-k.steer * 0.55 - self.bank) * DT * 7.;
         if k.jump && !self.held && !self.air {
-            self.timed = t
-                .gaps
-                .iter()
-                .any(|&(a, _)| (0.0..8.).contains(&(a - self.distance)));
             self.launch_up = self.road.up();
             self.v += self.launch_up * 12.;
             self.air = true;
@@ -396,33 +437,52 @@ impl Car {
             }
         }
         if self.air && local.y > 15. {
-            self.fall(self.safe);
+            self.fall(self.safe, 0.);
             return;
         }
         if !self.air || local.y <= 0. {
-            if let Some(end) = t.gap(s) {
-                self.fall(end + 4.);
-            } else if s < -6. || local.x.abs() > t.width {
-                self.fall(self.safe.max(0.));
+            if !self.supported(t, local.x) {
+                let gap = t.gap(s);
+                let side = if local.x.abs() > t.width {
+                    local.x.signum()
+                } else {
+                    0.
+                };
+                self.fall(gap.map_or(self.safe.max(0.), |end| end + 4.), side);
             } else {
                 if self.air {
-                    if self.timed {
-                        self.boost = self.chassis.duration;
-                    }
-                    self.timed = false;
                     self.grip = 0.;
                 }
                 self.air = false;
                 self.p = next.point(local.x, 0.);
                 self.v = self.v.reject_from_normalized(next.up());
-                self.safe = s;
+                if t.gap(s).is_none() {
+                    self.safe = s;
+                }
             }
         }
         if self.wait == 0. && self.p != old {
             self.emit(k);
         }
     }
-    fn fall(&mut self, reset: f32) {
+    fn fall(&mut self, reset: f32, side: f32) {
+        // Tip toward the unsupported edge. Vary each tumble reproducibly,
+        // without consuming shared random state across players or views.
+        let phase = self.distance * 0.37 + self.falls as f32 * 2.4 + self.wheel;
+        let v = self.road.rot.conjugate() * self.v;
+        let speed = (v.length() / 80.).min(1.);
+        let (a, b) = phase.sin_cos();
+        let roll = if side == 0. {
+            2.6 * a
+        } else {
+            -side * (2.9 + speed + 0.7 * b)
+        };
+        let pitch = if side == 0. {
+            v.z.signum() * (2.4 + speed + 1.3 * b)
+        } else {
+            1.8 * a
+        };
+        self.tumble = vec3(pitch, self.wheel * 1.8 + 1.6 * b + v.x * 0.02, roll);
         self.recover(reset);
         self.v = self.v * 0.63 - self.road.up() * 3.;
     }
@@ -432,7 +492,6 @@ impl Car {
         self.falls += 1;
         self.air = true;
         self.boost = 0.;
-        self.timed = false;
     }
 }
 pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
@@ -452,7 +511,6 @@ pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
             car.v = Vec3::ZERO;
             car.boost = 0.;
             car.thrust = 0.;
-            car.timed = false;
         }
         car.elapsed += DT;
     }
