@@ -3,6 +3,7 @@ mod program;
 use program::Batch;
 mod course;
 mod garage;
+mod lod;
 mod screen;
 mod turntable;
 pub use garage::{viewport, Action, Page};
@@ -20,10 +21,13 @@ pub const WHITE: u32 = 0xe0faff;
 const GOLD: u32 = 0xffc145;
 pub struct Render {
     pub gl: gl::Context,
+    pub shadow_triangles: usize,
     programs: program::Programs,
     clusters: cluster::Clusters,
-    models: Vec<vehicle::Model>,
+    models: Vec<vehicle::Models>,
+    course: course::Course,
     stream: gl::VertexArray,
+    stream_buffer: gl::Buffer,
     pub rig: garage::Rig,
     atlas: gl::Texture,
     scene: gl::Texture,
@@ -38,11 +42,12 @@ impl Render {
         let programs = program::Programs::new(&g);
         let models = vehicle::ASSETS
             .iter()
-            .map(|asset| vehicle::Model::load(&g, asset.glb))
+            .map(|asset| vehicle::Models::load(&g, asset))
             .collect();
         let stream = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(stream));
-        g.bind_buffer(gl::ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
+        let stream_buffer = g.create_buffer().unwrap();
+        g.bind_buffer(gl::ARRAY_BUFFER, Some(stream_buffer));
         for i in 0..2 {
             g.enable_vertex_attrib_array(i);
             g.vertex_attrib_pointer_f32(i, 3, gl::FLOAT, false, 32, i as i32 * 12);
@@ -107,8 +112,11 @@ impl Render {
         );
         g.generate_mipmap(gl::TEXTURE_2D);
         Self {
+            shadow_triangles: 0,
             models,
+            course: course::Course::new(&g, stream),
             stream,
+            stream_buffer,
             rig: garage::Rig::default(),
             probes: std::array::from_fn(|_| probe::Probe::new(&g)),
             shadows: shadows::Atlas::new(&g),
@@ -340,7 +348,7 @@ impl Render {
             for shader in [&programs.world, vehicle, &programs.studio] {
                 shader.bind(g);
                 g.uniform_1_i32(shader.loc("hasShadows"), (!menu && self.rig.shadows) as i32);
-                g.uniform_1_i32(shader.loc("sunIndex"), id as i32);
+                g.uniform_1_i32(shader.loc("sunIndex"), self.shadows.sun_slots[id] as i32);
             }
             programs.post.camera(g, viewport, eye);
             g.uniform_1_i32(programs.post.loc("studio"), menu as i32);
@@ -352,7 +360,7 @@ impl Render {
         }
         self.rect(-1., -1., 2., 2., 0);
         self.draw(Mat4::IDENTITY, Batch::Sky);
-        self.course(t, eye);
+        let pass = lod::View::new(matrix, h);
         // Avoid filling the chase camera with a trailing driver's bonnet.
         let visible = |n: usize, car: &Car| {
             let delta = car.p - c.p;
@@ -361,7 +369,10 @@ impl Render {
             n == id || (car.finish.is_none() && (cabin || !(behind > 2.5 && lateral < 2.4)))
         };
 
-        self.draw(matrix, Batch::World);
+        unsafe {
+            self.programs.batch(&self.gl, Batch::World, matrix);
+            self.course.draw(&self.gl, self.stream, &pass, false);
+        }
         unsafe {
             self.programs.vehicle.matrix(&self.gl, matrix);
         }
@@ -374,10 +385,10 @@ impl Render {
                     g.depth_mask(false);
                 }
                 for (n, car) in cars.iter().enumerate() {
-                    if visible(n, car) && vehicle::in_frustum(matrix, car) {
+                    if let Some(density) = pass.car(car).filter(|_| visible(n, car)) {
                         g.active_texture(gl::TEXTURE1);
                         g.bind_texture(gl::TEXTURE_CUBE_MAP, Some(self.probes[n].texture));
-                        self.draw_vehicle(car, n, &self.programs.vehicle, glass);
+                        self.draw_vehicle(car, n, &self.programs.vehicle, glass, density);
                     }
                 }
             }
@@ -410,11 +421,11 @@ impl Render {
                 g.disable(gl::BLEND);
                 vehicle.matrix(g, transform);
                 g.uniform_3_f32_slice(vehicle.loc("eye"), &viewer.to_array());
-                self.draw_vehicle(c, id, &self.programs.vehicle, false);
+                self.draw_vehicle(c, id, &self.programs.vehicle, false, f32::INFINITY);
                 g.enable(gl::BLEND);
                 g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
                 g.depth_mask(false);
-                self.draw_vehicle(c, id, &self.programs.vehicle, true);
+                self.draw_vehicle(c, id, &self.programs.vehicle, true, f32::INFINITY);
                 g.depth_mask(true);
                 g.disable(gl::BLEND);
             };
@@ -436,11 +447,11 @@ impl Render {
             self.programs.vehicle.matrix(g, matrix);
             g.uniform_3_f32_slice(self.programs.vehicle.loc("eye"), &eye.to_array());
             g.enable(gl::DEPTH_TEST);
-            self.draw_vehicle(c, id, &self.programs.vehicle, false);
+            self.draw_vehicle(c, id, &self.programs.vehicle, false, f32::INFINITY);
             g.enable(gl::BLEND);
             g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
             g.depth_mask(false);
-            self.draw_vehicle(c, id, &self.programs.vehicle, true);
+            self.draw_vehicle(c, id, &self.programs.vehicle, true, f32::INFINITY);
             g.depth_mask(true);
             g.disable(gl::BLEND);
             g.bind_texture(gl::TEXTURE_2D, Some(self.scene));

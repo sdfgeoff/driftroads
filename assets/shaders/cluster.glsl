@@ -13,11 +13,15 @@ uniform mat4 shadowMatrix[36];
 // each tile, fading the local sun region back to daylight at its boundary.
 float visibility(int i, vec3 position) {
     if (!hasShadows) return 1.;
+    float size = 2.;
+    if (i >= 4) {
+        size = texelFetch(lightData, ivec2(4, i-4), 0).x / 256.;
+        if (size == 0.) return 1.;
+    }
     vec4 clip = shadowMatrix[i] * vec4(position, 1.);
     if (clip.w <= 0.) return 1.;
     vec3 p = clip.xyz / clip.w * .5 + .5;
     if (any(lessThan(p, vec3(0.))) || any(greaterThan(p, vec3(1.)))) return 1.;
-    float size = i < 4 ? 2. : 1.;
     vec2 origin = i < 4 ? vec2(i * 2, 4) : vec2((i-4)%8, (i-4)/8);
     vec2 uv = (origin + clamp(p.xy * size, .003, size-.003)) / vec2(8.,6.);
     float lit = texture(shadowAtlas, vec3(uv, p.z - (i < 4 ? .00008 : .000012)));

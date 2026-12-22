@@ -21,6 +21,7 @@ pub fn run(r: &mut Render, size: (u32, u32)) {
         game.start(r);
         game.time = 0.;
         let t = &TRACKS[0];
+        let mut triangles = 0;
         let mut times = Vec::new();
         for frame in 0..210 {
             let now = Instant::now();
@@ -35,15 +36,16 @@ pub fn run(r: &mut Render, size: (u32, u32)) {
                 r.gl.finish();
             }
             if frame >= 30 {
+                triangles += r.shadow_triangles;
                 times.push(now.elapsed().as_secs_f64() * 1000.);
             }
         }
         times.sort_by(f64::total_cmp);
         let mean = times.iter().sum::<f64>() / times.len() as f64;
         println!(
-            "{players}P {:.1} fps | mean {mean:.2} ms | p95 {:.2} ms",
+            "{players}P {:.1} fps | mean {mean:.2} ms | p95 {:.2} ms | {} course shadow triangles/frame",
             1000. / mean,
-            times[170]
+            times[170],triangles/times.len()
         );
     }
 }

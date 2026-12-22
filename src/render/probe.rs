@@ -55,7 +55,7 @@ impl Probe {
 }
 
 impl Render {
-    pub(super) unsafe fn capture(&self, origin: Vec3, solid: i32, cars: &[Car], local: usize) {
+    pub(super) unsafe fn capture(&self, origin: Vec3, cars: &[Car], local: usize) {
         let g = &self.gl;
         g.active_texture(gl::TEXTURE1);
         // Never sample a texture attached to the active draw target.
@@ -91,21 +91,25 @@ impl Render {
             g.clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
             let view = projection * Mat4::look_at_rh(origin, origin + dir, up);
             self.programs.flat.matrix(g, view);
-            g.draw_arrays(gl::TRIANGLES, 0, solid);
+            let pass = lod::View::new(view, SIZE);
+            self.course.draw(g, self.stream, &pass, false);
             self.programs.probe.matrix(g, view);
             for (id, car) in cars.iter().enumerate() {
                 if id == local || car.finish.is_some() {
                     continue;
                 }
-                if origin.distance_squared(car.p) < 60. * 60. && vehicle::in_frustum(view, car) {
-                    self.draw_vehicle(car, id, &self.programs.probe, false);
+                if let Some(density) = pass
+                    .car(car)
+                    .filter(|_| origin.distance_squared(car.p) < 60. * 60.)
+                {
+                    self.draw_vehicle(car, id, &self.programs.probe, false, density);
                 }
             }
             g.enable(gl::BLEND);
             g.blend_func(gl::SRC_ALPHA, gl::ONE);
             g.depth_mask(false);
             self.programs.trail.matrix(g, view);
-            g.draw_arrays(gl::TRIANGLES, solid, (self.data.len() / 8) as i32 - solid);
+            g.draw_arrays(gl::TRIANGLES, 0, (self.data.len() / 8) as i32);
         }
         g.depth_mask(true);
         g.disable(gl::BLEND);

@@ -10,11 +10,20 @@ const COUNT: usize = NX * NY * NZ;
 const ROW: usize = 1024;
 pub(super) const FAR: f32 = 400.;
 
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Role {
+    Headlamp,
+    Tail,
+    Underglow,
+    Generic,
+}
 #[derive(Clone, Copy)]
 pub(super) struct Light {
     pub owner: usize,
     pub up: Vec3,
-    pub headlamp: bool,
+    pub role: Role,
+    pub resolution: u16,
     pub position: Vec3,
     pub direction: Vec3,
     pub intensity: Vec3,
@@ -23,11 +32,13 @@ pub(super) struct Light {
     pub outer: f32,
 }
 impl Light {
+    #[cfg(test)]
     pub fn point(position: Vec3, intensity: Vec3, range: f32) -> Self {
         Self {
             owner: 0,
             up: Vec3::Y,
-            headlamp: false,
+            role: Role::Generic,
+            resolution: 0,
             position,
             direction: Vec3::ZERO,
             intensity,
@@ -36,12 +47,15 @@ impl Light {
             outer: std::f32::consts::PI,
         }
     }
-    fn packed(self) -> [[f32; 4]; 4] {
+    fn packed(self) -> [[f32; 4]; 5] {
         [
             self.position.extend(self.range).to_array(),
             self.direction.extend(self.outer.cos()).to_array(),
             self.intensity.extend(self.inner.cos()).to_array(),
-            self.up.extend(self.headlamp as i32 as f32).to_array(),
+            self.up
+                .extend((self.role == Role::Headlamp) as i32 as f32)
+                .to_array(),
+            [self.resolution as f32, 0., 0., 0.],
         ]
     }
 }
@@ -167,7 +181,7 @@ impl Clusters {
         self.grid.build(projection, view, near, lights);
         let mut data: Vec<_> = lights.iter().map(|l| l.packed()).collect();
         if data.is_empty() {
-            data.push([[0.; 4]; 4]);
+            data.push([[0.; 4]; 5]);
         }
         g.active_texture(gl::TEXTURE7);
         g.bind_texture(gl::TEXTURE_2D, Some(self.indices));
@@ -188,7 +202,7 @@ impl Clusters {
             gl::TEXTURE_2D,
             0,
             gl::RGBA32F as i32,
-            4,
+            5,
             data.len() as i32,
             0,
             gl::RGBA,

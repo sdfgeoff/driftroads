@@ -24,7 +24,7 @@ python3 art/verify.py
 3. The runtime export runs `tangents.py` to synthesize a perpendicular tangent at any vertex where a collapsed UV derivative leaves a zero vector. All other tangent directions and signs are preserved.
 4. `verify.py` reads the game file using Python's standard library. It checks packed maps, factors, indices, vertex attributes, pivots and animated rotations.
 
-## Headlights
+## Vehicle lighting
 
 The Fastback and prototype exporters both run [headlights.py](headlights.py) on fresh GLBs. Each primitive with a material name beginning with `Headlight` gets a child spot at the forward edge of its bounds. Lens mesh rotations must be baked into the vertices before export. The spot shares its parent hinge and aims one degree down at full deployment. Each car has 4,800 cd of peak intensity split between its two or four emitters.
 
@@ -49,3 +49,6 @@ Metres in glTF use +Y up and +Z towards the nose. Blender coordinates map as (x,
 | Needle.L / Needle.R | Z | −114° |
 
 The lamp lids follow the hood profile. The projector normals are angled down 29° in the parked pose, leaving a 1° downward beam after deployment. The verification script measures that angle from the exported lens normals and animation quaternions.
+
+
+The exporter also places two red tail spots at the mean positions of the left and right `Tail` lens vertices and a downward underbody spot. Tail geometry must have baked transforms at the scene root. The GLB uses standard `KHR_lights_punctual` colour, intensity, range and cone values. Light `extras` specify the role and shadow resolution, for example `{"role":"tail","shadowResolution":0}`. Valid resolutions are 0 (off), 64, 128 and 256. The shipped cars use 256 for `headlamp`, 0 for `tail` and 64 for `underglow`. The game multiplies tail intensity by 7.5 under braking and tints underglow by player colour. A `generic` spot has no special behaviour.

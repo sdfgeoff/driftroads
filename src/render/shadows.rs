@@ -7,6 +7,7 @@ const SUN: usize = 4;
 pub(super) struct Atlas {
     fbo: gl::Framebuffer,
     depth: gl::Texture,
+    pub(super) sun_slots: [usize; SUN],
 }
 impl Atlas {
     pub unsafe fn new(g: &gl::Context) -> Self {
@@ -49,7 +50,11 @@ impl Atlas {
             gl::FRAMEBUFFER_COMPLETE
         );
         g.bind_framebuffer(gl::FRAMEBUFFER, None);
-        Self { depth, fbo }
+        Self {
+            depth,
+            fbo,
+            sun_slots: [0; SUN],
+        }
     }
 }
 fn tile(i: usize) -> [i32; 4] {
@@ -61,11 +66,36 @@ fn tile(i: usize) -> [i32; 4] {
         [j % 8, j / 8, 1, 1]
     }
 }
+// Reuse a sun tile only when both target centres fit comfortably in its
+// fully shadowed area. Never chain aliases across a line of drivers.
+fn sun_slots(cars: &[Car]) -> [usize; SUN] {
+    let mut slots = [0; SUN];
+    for (id, c) in cars.iter().enumerate() {
+        slots[id] = (0..id)
+            .find(|&other| {
+                slots[other] == other
+                    && c.finish.is_none()
+                    && cars[other].finish.is_none()
+                    && sun_center(c).distance_squared(sun_center(&cars[other])) <= 144.
+            })
+            .unwrap_or(id);
+    }
+    slots
+}
+fn sun_center(c: &Car) -> Vec3 {
+    c.p + c.road.up() * 0.83 + c.road.forward() * 18.
+}
 impl Render {
     pub(super) fn prepare_race(&mut self, t: &Track, cars: &[Car]) {
+        unsafe {
+            self.course
+                .ensure(&self.gl, t, self.stream, self.stream_buffer);
+        }
+        self.shadow_triangles = 0;
         if !self.rig.reflections && !self.rig.shadows {
             return;
         }
+        self.shadows.sun_slots = sun_slots(cars);
         let lights = self.lights(cars, 0, false);
         assert!(lights.len() <= SPOTS);
         let mut matrices = [[0.; 16]; SUN + SPOTS];
@@ -81,8 +111,7 @@ impl Render {
         }
         for (id, c) in cars.iter().enumerate() {
             let origin = c.p + c.road.up() * 0.83;
-            self.course(t, origin);
-            let solid = (self.data.len() / 8) as i32;
+
             if self.rig.shadows {
                 unsafe {
                     let g = &self.gl;
@@ -90,21 +119,22 @@ impl Render {
                     g.enable(gl::DEPTH_TEST);
                     g.enable(gl::POLYGON_OFFSET_FILL);
                     g.polygon_offset(1.5, 2.);
-                    g.buffer_data_u8_slice(
-                        gl::ARRAY_BUFFER,
-                        bytemuck::cast_slice(&self.data),
-                        gl::STREAM_DRAW,
-                    );
-                    let center = origin + c.road.forward() * 18.;
-                    let sun_matrix = Mat4::orthographic_rh_gl(-44., 44., -44., 44., 0.1, 400.)
-                        * Mat4::look_at_rh(center + sun * 200., center, up);
-                    matrices[id] = sun_matrix.to_cols_array();
-                    self.shadow_tile(id, sun_matrix, cars, None, solid);
-                    for (i, l) in lights.iter().enumerate().filter(|(_, l)| l.owner == id) {
+                    if self.shadows.sun_slots[id] == id {
+                        let center = sun_center(c);
+                        let sun_matrix = Mat4::orthographic_rh_gl(-44., 44., -44., 44., 0.1, 400.)
+                            * Mat4::look_at_rh(center + sun * 200., center, up);
+                        matrices[id] = sun_matrix.to_cols_array();
+                        self.shadow_triangles += self.shadow_tile(id, sun_matrix, cars, None);
+                    }
+                    for (i, l) in lights
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, l)| l.owner == id && l.resolution > 0)
+                    {
                         let m = Mat4::perspective_rh_gl(l.outer * 2., 1., 0.08, l.range)
                             * Mat4::look_to_rh(l.position, l.direction, l.up);
                         matrices[SUN + i] = m.to_cols_array();
-                        self.shadow_tile(SUN + i, m, cars, Some(l), solid);
+                        self.shadow_triangles += self.shadow_tile(SUN + i, m, cars, Some(l));
                     }
                     g.disable(gl::POLYGON_OFFSET_FILL);
                     g.bind_framebuffer(gl::FRAMEBUFFER, None);
@@ -117,7 +147,7 @@ impl Render {
                     }
                 }
                 unsafe {
-                    self.capture(origin, solid, cars, id);
+                    self.capture(origin, cars, id);
                 }
             }
             self.data.clear();
@@ -145,25 +175,24 @@ impl Render {
         m: Mat4,
         cars: &[Car],
         spot: Option<&cluster::Light>,
-        solid: i32,
-    ) {
+    ) -> usize {
         let g = &self.gl;
-        let [x, y, w, h] = tile(index).map(|v| v * TILE);
-        g.viewport(x, y, w, h);
+        let [x, y, size, _] = tile(index).map(|v| v * TILE);
+        let h = spot.map_or(size, |l| i32::from(l.resolution));
+        let pass = lod::View::light(m, h, spot);
+        g.viewport(x, y, h, h);
         self.programs.world_depth.matrix(g, m);
-        g.draw_arrays(gl::TRIANGLES, 0, solid);
+        let triangles = self.course.draw(g, self.stream, &pass, true);
         self.programs.car_depth.matrix(g, m);
         for (n, c) in cars.iter().enumerate() {
-            if let Some(l) = spot {
-                let d = c.p - l.position;
-                if n == l.owner || d.length() > l.range + 4. || d.dot(l.direction) < -4. {
-                    continue;
-                }
+            if spot.is_some_and(|l| n == l.owner) {
+                continue;
             }
-            if (c.finish.is_none() || n == index) && vehicle::in_frustum(m, c) {
-                self.draw_vehicle(c, n, &self.programs.car_depth, false);
+            if let Some(density) = pass.car(c).filter(|_| c.finish.is_none() || n == index) {
+                self.draw_vehicle(c, n, &self.programs.car_depth, false, density);
             }
         }
+        triangles
     }
 }
 #[test]
@@ -181,4 +210,10 @@ fn atlas_tiles_cover_without_overlap() {
         }
     }
     assert!(occupied.iter().flatten().all(|&v| v));
+}
+
+#[test]
+fn sun_regions_never_chain_across_distant_drivers() {
+    let cars = [Car::new(0.), Car::new(10.), Car::new(20.), Car::new(30.)];
+    assert_eq!(sun_slots(&cars), [0, 0, 2, 2]);
 }
