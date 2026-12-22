@@ -3,7 +3,8 @@ use super::*;
 impl Render {
     pub(super) fn route(&mut self, t: &Track, x: f32, w: f32, width: f32) {
         self.rect(x - 32., 109., w + 64., 486., 0x0a1027);
-        self.text(x, 137., 3.2, &t.name, WHITE);
+        let title_size = 3.2_f32.min(w / self.text_width(&t.name, 1.));
+        self.text(x, 137., title_size, &t.name, WHITE);
         self.hud(width);
 
         // Rotate the miniature in world space. Keep one scale for a full

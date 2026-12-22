@@ -2,7 +2,7 @@
 
 Native arcade hover racing with Rust, glow, glam and SDL2. Requires Cargo, SDL2 development libraries and OpenGL 3.3 core. Run `cargo run --release`.
 
-Choose single-player against the CPU or two to four local players. Pick a course from the rotating 3D preview. All drivers can select their cars and colours together with the controls below or click in their own panel. The last Ready starts the countdown. Changing a choice clears that player's ready state. Escape or right-click goes back.
+Choose single-player against the CPU or two to four local players. Pick a course from the rotating 3D preview. Scroll the list with the mouse wheel, scrollbar, arrow keys or D-pad. Page Up and Page Down move eight places. Home and End jump to the first and last course. All drivers can select their cars and colours together with the controls below or click in their own panel. The last Ready starts the countdown. Changing a choice clears that player's ready state. Escape or right-click goes back.
 
 | Player | Steer / choose car | Throttle / next colour | Brake / previous colour | Jump / ready | Overdrive |
 | --- | --- | --- | --- | --- | --- |
@@ -37,6 +37,8 @@ Each view has a DreamRider-style gauge. The red sweep spans 0–360 km/h. The di
 Engine ribbons respond to speed, acceleration, braking and overdrive. Inspired by Swoop, the white wingtip streaks respond to sideways velocity in the car's coordinate system and banking. A turn loads one wing more than the other. Each point remembers the conditions when emitted. Every car uses the same exhaust effects in every view. Trails last up to 1.35 seconds. Overdrive leaves a gold streak that fades in place as fresh exhaust returns to the team colour.
 
 ## Vehicle rendering
+
+The [vertex shader](assets/shaders/scene.vert) and [fragment shader](assets/shaders/scene.frag) are embedded with `include_str!`, as is the track JSON. Models and fonts use `include_bytes!`. Rebuild after editing these files.
 
 The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. It drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each viewport captures the track, buildings, nearby rivals and trails around its local car. All cars in that viewport share a 128-pixel-per-face capture.
 

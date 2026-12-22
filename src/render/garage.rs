@@ -1,4 +1,6 @@
+mod map_list;
 use super::*;
+use map_list::{MapList, HEIGHT, STEP, TOP, VISIBLE};
 use sdl2::{event::Event, keyboard::Keycode as K, mouse::MouseButton};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,6 +63,7 @@ pub struct Rig {
     ready: [bool; 4],
     pub(super) clock: f32,
     selected: usize,
+    maps: MapList,
     dragging: bool,
     pub cockpit: bool,
     console: bool,
@@ -83,6 +86,7 @@ impl Default for Rig {
             ready: [false; 4],
             clock: 0.,
             selected: 0,
+            maps: MapList::default(),
             dragging: false,
             cockpit: false,
             console: false,
@@ -101,6 +105,7 @@ impl Rig {
     pub fn select_map(&mut self, level: usize) {
         if self.page == Map {
             self.selected = level;
+            self.maps.reveal(level, TRACKS.len());
         }
     }
     pub fn toggle_lights(&mut self) {
@@ -159,6 +164,7 @@ impl Rig {
         self.cockpit = false;
         self.look = 0.;
         self.dragging = false;
+        self.maps.release();
     }
     fn back(&mut self, players: usize, level: usize) {
         self.close();
@@ -168,6 +174,7 @@ impl Rig {
             Map => (Mode, players - 1),
             Cars => {
                 self.ready = [false; 4];
+                self.maps.reveal(level, TRACKS.len());
                 (Map, level)
             }
             Inspect => (Cars, 0),
@@ -220,7 +227,7 @@ impl Rig {
                 0..=3 => {
                     *players = n + 1;
                     self.page = Map;
-                    self.selected = *level;
+                    self.select_map(*level);
                 }
                 4 => {
                     self.page = Controls;
@@ -255,14 +262,28 @@ impl Rig {
             Inspect => 5,
         }
     }
+    fn visible_rows(&self) -> impl Iterator<Item = usize> {
+        let map = self.page == Map;
+        let start = if map { self.maps.first } else { 0 };
+        let end = if map {
+            (start + VISIBLE).min(TRACKS.len())
+        } else {
+            self.rows()
+        };
+        (start..end).chain(map.then(|| TRACKS.len()))
+    }
     fn bounds(&self, width: f32, n: usize) -> [f32; 4] {
         let left = width.min(1280.) * 0.054;
         let w = 330. * (width / 1180.).clamp(0.70, 1.);
         match self.page {
             Mode => [left, 263. + n as f32 * 64., w, 55.],
             Map => {
-                let step = (520. / self.rows() as f32).min(57.);
-                [left, 148. + n as f32 * step, w, step - 7.]
+                let y = if n == TRACKS.len() {
+                    610.
+                } else {
+                    TOP + (n as f32 - self.maps.first as f32) * STEP
+                };
+                [left, y, w, STEP - 7.]
             }
             Cars => [left, 304. + n as f32 * 65., w, 56.],
             Inspect => {
@@ -277,7 +298,7 @@ impl Rig {
             return None;
         }
         let scale = 720. / h as f32;
-        (0..self.rows()).find(|&n| {
+        self.visible_rows().find(|&n| {
             let [l, t, w, h] = self.bounds(w as f32 * scale, n);
             (l..l + w).contains(&(x as f32 * scale)) && (t..t + h).contains(&(y as f32 * scale))
         })
@@ -289,6 +310,9 @@ impl Rig {
         level: &mut usize,
         players: &mut usize,
     ) -> Action {
+        if self.page == Map && size.1 > 0 && self.scroll_map(e, size) {
+            return Action::None;
+        }
         if self.page == Cars {
             match *e {
                 Event::KeyDown {
@@ -564,14 +588,17 @@ impl Render {
         self.center(width / 2., 678., 1.94, KEYS[id], WHITE);
     }
     pub fn center(&mut self, x: f32, y: f32, size: f32, label: &str, col: u32) {
-        let w = label
+        let w = self.text_width(label, size);
+        self.text(x - w / 2., y, size, label, col);
+    }
+    pub(super) fn text_width(&self, label: &str, size: f32) -> f32 {
+        label
             .bytes()
-            .map(|b| self.glyphs[(b - 32) as usize].advance_width + 2.)
+            .map(|b| self.glyphs[(b.clamp(32, 126) - 32) as usize].advance_width + 2.)
             .sum::<f32>()
             * size
             * 10.5
-            / 68.;
-        self.text(x - w / 2., y, size, label, col);
+            / 68.
     }
     pub fn menu(&mut self, width: f32, level: usize, players: usize, id: usize) {
         let [left, _, w, _] = self.rig.bounds(width, 0);
@@ -596,6 +623,22 @@ impl Render {
             Map => {
                 self.rect(0., 0., width, 720., 0x050715);
                 self.text(left, 80., 4.5 * w / 330., "SELECT MAP", WHITE);
+                if let Some((top, h)) = self.rig.maps.thumb(TRACKS.len()) {
+                    self.rect(left + w + 16., TOP, 6., HEIGHT, 0x1a2a45);
+                    self.rect(left + w + 15., top, 8., h, CY);
+                    let first = self.rig.maps.first;
+                    self.text(
+                        left + w - 112.,
+                        626.,
+                        1.65,
+                        &format!("{}-{} / {}", first + 1, first + VISIBLE, TRACKS.len()),
+                        if selected == TRACKS.len() {
+                            0x061125
+                        } else {
+                            0x95adc9
+                        },
+                    );
+                }
                 let x = left + w + 75.;
                 self.route(
                     TRACKS.get(selected).unwrap_or(&TRACKS[level]),
@@ -670,7 +713,7 @@ impl Render {
             }
             Inspect => {}
         }
-        for i in 0..self.rig.rows() {
+        for i in self.rig.visible_rows() {
             let [x, y, w, h] = self.rig.bounds(width, i);
             let focus = i == selected;
             let active = page == Inspect
@@ -721,6 +764,7 @@ impl Render {
             } else {
                 (w / 113.).min(2.8)
             };
+            let size = size.min((w - 38.) / self.text_width(label, 1.));
             self.text(
                 x + 20.,
                 y + h / 2. - size * 4.,
@@ -756,6 +800,40 @@ mod tests {
             keymod: Mod::NOMOD,
             repeat: false,
         }
+    }
+    #[test]
+    fn scrolled_map_clicks_and_back_follow_the_visible_rows() {
+        let mut r = Rig::default();
+        r.preview("--map");
+        let (mut level, mut players) = (0, 1);
+        let key = |key| Event::KeyDown {
+            timestamp: 0,
+            window_id: 1,
+            keycode: Some(key),
+            scancode: None,
+            keymod: Mod::NOMOD,
+            repeat: false,
+        };
+        let last = TRACKS.len() - 1;
+        let size = (640, 360);
+        for (k, index) in [
+            (K::End, last),
+            (K::Home, 0),
+            (K::PageDown, VISIBLE.min(last)),
+            (K::End, last),
+        ] {
+            r.navigate(&key(k), size, &mut level, &mut players);
+            assert_eq!(r.selected, index);
+            assert!(r.visible_rows().any(|i| i == index));
+        }
+        let y = (TOP + (VISIBLE.min(TRACKS.len()) - 1) as f32 * STEP + 20.) as i32 / 2;
+        r.navigate(&click(75, y), size, &mut level, &mut players);
+        assert_eq!((r.page, level), (Cars, last));
+        r.navigate(&key(K::Escape), size, &mut level, &mut players);
+        assert_eq!((r.page, r.selected), (Map, last));
+        assert_eq!(r.hit((75, y), size), Some(last));
+        r.navigate(&click(75, 315), size, &mut level, &mut players);
+        assert_eq!(r.page, Mode);
     }
     #[test]
     fn concurrent_picks_and_ready_gate() {
