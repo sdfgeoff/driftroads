@@ -64,7 +64,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Crossfire",
-        footprint: [1.25, 2.74, 2.49],
+        footprint: [1.23, 2.79, 2.53],
         throttle_speed: 72.,
         grip: 14.,
         multiplier: 1.38,
