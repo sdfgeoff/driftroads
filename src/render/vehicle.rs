@@ -30,11 +30,11 @@ pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
         tip: vec3(1.14, 0.355, -2.14),
     },
     Asset {
-        lods: &[],
-        glb: include_bytes!("../../assets/placeholders/10-crossfire.glb"),
+        lods: &[(24., include_bytes!("../../assets/crossfire-lod.glb"))],
+        glb: include_bytes!("../../assets/crossfire.glb"),
         paint: 0xffc600,
-        engine: vec3(0.775, -0.189, -2.47),
-        tip: vec3(1.11, 0.75, -2.35),
+        engine: vec3(0.825, -0.154, -2.74),
+        tip: vec3(1.14, 0.717, -2.44),
     },
     Asset {
         lods: &[],
@@ -192,7 +192,9 @@ impl Mesh {
             let base = pbr.base_color_factor();
             let emission =
                 Vec3::from_array(mat.emissive_factor()) * mat.emissive_strength().unwrap_or(1.);
-            let special = if label == "Body colour" {
+            let special = if label == "Body chequers" {
+                9
+            } else if label == "Body colour" {
                 8
             } else {
                 [
@@ -584,33 +586,34 @@ fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
 }
 
 #[test]
-fn fastback_reflection_mesh_preserves_exterior_rig() {
-    let asset = &ASSETS[0];
-    let main = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
-    let bytes = *select(&asset.glb, asset.lods, 0.);
-    let proxy = Mesh::load(&gltf::Gltf::from_slice(bytes).unwrap());
-    let indices = |model: &Mesh| model.groups.values().map(Vec::len).sum::<usize>();
-    assert!(indices(&proxy) * 4 < indices(&main));
-    assert!(proxy.vertices.iter().all(|x| x.is_finite()));
-    assert!(proxy
-        .groups
-        .keys()
-        .all(|m| !m.glass && m.images.iter().all(Option::is_none)));
-    for i in [1, 2, 3, 4, 6] {
-        assert!(proxy.found[i]);
-        assert_eq!(proxy.pivots[i], main.pivots[i]);
-    }
-    assert_eq!(proxy.lamps.len(), main.lamps.len());
-    for lamp in &main.lamps {
+fn reflection_meshes_preserve_exterior_rigs() {
+    for asset in ASSETS.iter().filter(|a| !a.lods.is_empty()) {
+        let main = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
+        let bytes = *select(&asset.glb, asset.lods, 0.);
+        let proxy = Mesh::load(&gltf::Gltf::from_slice(bytes).unwrap());
+        let indices = |model: &Mesh| model.groups.values().map(Vec::len).sum::<usize>();
+        assert!(indices(&proxy) * 4 < indices(&main));
+        assert!(proxy.vertices.iter().all(|x| x.is_finite()));
         assert!(proxy
-            .lamps
-            .iter()
-            .any(|l| l.part == lamp.part && l.light.role == lamp.light.role));
+            .groups
+            .keys()
+            .all(|m| !m.glass && m.images.iter().all(Option::is_none)));
+        for i in [1, 2, 3, 4, 6] {
+            assert_eq!(proxy.found[i], main.found[i]);
+            assert_eq!(proxy.pivots[i], main.pivots[i]);
+        }
+        assert_eq!(proxy.lamps.len(), main.lamps.len());
+        for lamp in &main.lamps {
+            assert!(proxy
+                .lamps
+                .iter()
+                .any(|l| l.part == lamp.part && l.light.role == lamp.light.role));
+        }
     }
 }
 
 #[test]
-fn blockouts_have_live_lights_paint_and_matching_trail_sockets() {
+fn siblings_have_live_lights_paint_and_matching_trail_sockets() {
     for (index, asset) in ASSETS.iter().enumerate().skip(1) {
         let model = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
         let popup = matches!(index, 2 | 4);

@@ -18,13 +18,15 @@ void surface(out vec4 color, out vec3 base, out vec3 emit, out int kind) {
     base = color.rgb * rgb;
     emit = glow * texture(emissiveMap, tc).rgb;
     kind = int(material.x + .5);
-    if (kind == 8) {
+    if (kind == 8 || kind == 9) {
+        float coverage = kind == 9 ? base.r : 1.;
         if (finish == 1)
             base = vec3(.82, .025, .09);
         if (finish == 2)
             base = vec3(.43, .76, .99);
         if (finish == 3)
             base = vec3(.98, .34, .015);
+        if (finish != 0) base *= coverage;
     }
     if (kind == 1) {
         // Keep the paint texture and flake pattern across finishes.
