@@ -44,11 +44,11 @@ pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
         tip: vec3(1.065, 0.312, -2.43),
     },
     Asset {
-        lods: &[],
-        glb: include_bytes!("../../assets/placeholders/12-sundowner.glb"),
+        lods: &[(24., include_bytes!("../../assets/sundowner-lod.glb"))],
+        glb: include_bytes!("../../assets/sundowner.glb"),
         paint: 0x2977bc,
-        engine: vec3(0.645, -0.19, -2.47),
-        tip: vec3(0.926, 0.551, -2.28),
+        engine: vec3(0.7, -0.198, -2.61),
+        tip: vec3(1.018, 0.482, -2.414),
     },
 ];
 pub(super) const EYE: Vec3 = vec3(-0.43, 0.56, -0.095);
@@ -125,7 +125,7 @@ impl Mesh {
         let scene = file
             .default_scene()
             .or_else(|| file.scenes().next())
-            .expect("Fastback scene");
+            .expect("vehicle scene");
         for node in scene.nodes() {
             result.visit(node, Mat4::IDENTITY, 0, file.blob.as_deref().unwrap());
         }
@@ -587,8 +587,9 @@ fn glb_import_preserves_pivots_indices_and_all_surface_maps() {
 
 #[test]
 fn reflection_meshes_preserve_exterior_rigs() {
-    for asset in ASSETS.iter().filter(|a| !a.lods.is_empty()) {
+    for asset in &ASSETS {
         let main = Mesh::load(&gltf::Gltf::from_slice(asset.glb).unwrap());
+        assert!([1, 2, 5, 7, 8].into_iter().all(|i| main.found[i]));
         let bytes = *select(&asset.glb, asset.lods, 0.);
         let proxy = Mesh::load(&gltf::Gltf::from_slice(bytes).unwrap());
         let indices = |model: &Mesh| model.groups.values().map(Vec::len).sum::<usize>();

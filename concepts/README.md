@@ -6,7 +6,7 @@
 | Longbow | [08](08-longbow.png) | [Blender master](../art/Longbow.blend) |
 | Crossfire | [10](10-crossfire.png) | [Blender master](../art/Crossfire.blend) |
 | Revenant | [11](11-revenant.png) | [Blender master](../art/Revenant.blend) |
-| Sundowner | [12](12-sundowner.png) | [Exterior](../assets/placeholders/README.md) |
+| Sundowner | [12](12-sundowner.png) | [Blender master](../art/Sundowner.blend) |
 
 ## Longbow art direction
 

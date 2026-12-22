@@ -233,6 +233,9 @@ def reduce_model(low):
                 "Door skin",
                 "Haunch",
                 "Crescent quarter",
+                "Sundowner quarter",
+                "Bow fender",
+                "Concave pressing",
                 "Nose sweep",
                 "Door pressing",
             }

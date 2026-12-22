@@ -49,12 +49,7 @@ impl Render {
                 self.menu(width, game.level, game.players, id);
             } else {
                 let c = &cars[id];
-                if !game.paused
-                    && !game.finished
-                    && (!self.rig.cockpit
-                        || vehicle::ASSETS[self.rig.model[id]].lods.is_empty()
-                        || c.wait > 0.)
-                {
+                if !game.paused && !game.finished && (!self.rig.cockpit || c.wait > 0.) {
                     self.gauge(width, c);
                 }
                 let tint = TINT[id];

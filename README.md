@@ -44,9 +44,9 @@ The [renderer guide](assets/shaders/README.md) covers clustered forward lighting
 
 The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base colour, tangent normals, ambient occlusion, roughness and metalness. The 37,951-triangle main model has a [6,644-triangle LOD](assets/fastback-lod.glb) for reflections and distant views. The renderer drives the two doors, two lamps, steering, wing and gauge needles independently. The shader uses GGX highlights, Schlick Fresnel reflectance and a live cubemap. Each car captures the track, buildings, nearby rivals and trails once per frame at 128 pixels per face. Every viewport samples the same capture for that car. Settings lets you switch to sky-only reflections and independently disable race shadows for the current session.
 
-1. Choose Inspect on the Fastback selection screen. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
+1. Choose Inspect on any car selection panel. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. In a race, C switches between the chase camera and cockpit. H toggles the headlights. The camera and lights are shared in split screen.
-3. Open [Fastback.blend](art/Fastback.blend) to edit the car or render the built-in studio views. The [artist notes](art/README.md) list the camera frames and material controls.
+3. The [artist notes](art/README.md) link all five Blender masters and describe the export process. For a still, try `cargo run --release -- --match-rear --car=Crossfire`.
 
 ## Development
 

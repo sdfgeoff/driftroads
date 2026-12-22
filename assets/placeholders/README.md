@@ -4,4 +4,3 @@ The GLBs are first-pass exterior blockouts with +Y up and +Z forward. The picker
 
 | Design | Approved concept | Blockout | Blender source |
 | --- | --- | --- | --- |
-| 12 Sundowner | [Sheet](../../concepts/12-sundowner.png) | [GLB](12-sundowner.glb) | [Edit](../../art/blockouts/12-sundowner.blend) |

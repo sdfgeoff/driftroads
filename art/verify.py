@@ -109,5 +109,5 @@ def verify(path):
     )
 
 
-for model in ("fastback", "longbow", "crossfire", "revenant"):
+for model in ("fastback", "longbow", "crossfire", "revenant", "sundowner"):
     verify(Path(__file__).resolve().parents[1] / "assets" / f"{model}.glb")

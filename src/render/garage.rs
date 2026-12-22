@@ -218,7 +218,7 @@ impl Rig {
                 }
             }
             3 => self.back(players, level),
-            4 if !vehicle::ASSETS[self.model[id]].lods.is_empty() => {
+            4 => {
                 self.player = id;
                 self.page = Inspect;
                 self.selected = 0;
@@ -534,9 +534,6 @@ impl Render {
         self.rect(0., 0., width, 5., tint);
         self.rect(0., 0., 3., 720., 0x080a1a);
         self.text(28., 36., 3., &format!("P{}", id + 1), tint);
-        if vehicle::ASSETS[model].lods.is_empty() {
-            self.text(92., 40., 1.8, "PROTOTYPE", WHITE);
-        }
         let chassis = &CHASSIS[model];
         let [left, _, span, _] = picker(width, 0);
         let size = (span / 550.).min(1.);
@@ -570,9 +567,6 @@ impl Render {
         .iter()
         .enumerate()
         {
-            if i == 4 && vehicle::ASSETS[model].lods.is_empty() {
-                continue;
-            }
             let [x, y, w, h] = picker(width, i);
             let active = i == 2;
             self.rect(

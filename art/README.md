@@ -1,10 +1,24 @@
-# 06 Fastback Tuner
+# Driftroads vehicles
+
+Each Blender file contains an editable vehicle, packed textures and a studio. The four siblings share the Fastback cockpit, door mechanisms, instruments and switchgear. The lamp carriers on Crossfire and Sundowner use the Fastback hinge design. The roof and spoilers are fixed on all four siblings.
+
+| Master | Main triangles | Reflection triangles | Distinctive parts |
+| --- | ---: | ---: | --- |
+| [Fastback](Fastback.blend) | 37,951 | 6,644 | Active wing and pop-ups |
+| [Longbow](Longbow.blend) | 42,104 | 6,418 | Induction vents, six rear claws, copper vanes |
+| [Crossfire](Crossfire.blend) | 48,632 | 7,653 | Box wing, strakes, packed checker mask |
+| [Revenant](Revenant.blend) | 42,051 | 7,090 | Crescent quarters, rear light pipes, four central outlets |
+| [Sundowner](Sundowner.blend) | 49,657 | 7,813 | Hoop spoiler, wraparound lamp, oval exhausts |
+
+Use the [approved sheets](../concepts/README.md) for styling. Construction references include the [Mustang tail panel](https://classiccardb.com/uploads/postfotos/1969-ford-mustang-mach-1-53568-miles-candyapple-red-fastback-351-cubic-inch-v8-m-5.jpg), [F40 wing supports](https://topclassiccarsforsale.com/uploads/photoalbum/1992-ferrari-f40-redred-usa-spec-only-193-miles-collector-showroom-kept-7.jpg), [XJ220 intake](https://img.cdn.dragon2000.net/C2587/U2429/IMG_70021-large.jpg) and [NSX tail and spoiler](https://upload.wikimedia.org/wikipedia/commons/b/bf/1991_Acura_NSX%2C_rear_right_%28Huntington%29.jpg).
+
+## 06 Fastback Tuner
 
 [Concept sheet](../concepts/06-fastback-tuner.png) · [Blender master](Fastback.blend) · [Shipped GLB](../assets/fastback.glb)
 
 ## Edit the car
 
-Open `Fastback.blend` in Blender 5.2. The file contains the high-resolution model, textures, lights and cameras. It works with script execution disabled. Edit the meshes directly and save the file. The other four [blockouts](../assets/placeholders/README.md) have their own Blender files.
+Open `Fastback.blend` in Blender 5.2. The file contains the high-resolution model, textures, lights and cameras. It works with script execution disabled. Edit the meshes directly and save the file.
 
 1. In the Outliner, expand **Fastback** for Exterior, Interior and Moving parts. The studio and cameras are separate. Press Numpad 0 to leave camera view. Use the Overlays button to show editing guides.
 2. Use Material Preview or Rendered shading. In the Shader Editor, **Thread colour** controls stitching on the upholstery materials. **Weave scale** and **Carbon tint** control the Carbon finish. A packed 6144 × 6144 mask places the dash stitches, and a repeating 512 × 512 twill texture drives the carbon colour and relief. Preserve the UVs when adjusting those surfaces.
@@ -59,15 +73,19 @@ The design follows the concept sheet. These photos and sections informed how par
 The Blender file stays editable. The exporter runs in a fresh background process for each level and never saves the scene. Use Blender 5.2 with NumPy and Pillow available in Blender’s Python. From the repository root run
 
 ```sh
-blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_car.py -- high &&
-blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_car.py -- low &&
-cp target/game/fastback.glb target/game/fastback-lod.glb assets/ &&
+set -e
+car=Longbow
+for level in high low; do
+    blender -b "art/$car.blend" -Y --python-exit-code 1 -P art/export_car.py -- "$level"
+done
+stem=$(printf '%s' "$car" | tr '[:upper:]' '[:lower:]')
+cp "target/game/$stem.glb" "target/game/$stem-lod.glb" assets/
 python3 art/verify.py && cargo test
 ```
 
-1. **Main** has 37,951 triangles. Cycles bakes material colour variation, tangent normals, roughness variation and ambient occlusion at 2048² on the reduced geometry. The exporter transfers shading normals from the body surfaces and draws the instrument and console markings onto a 1024² cutout sheet. The game supplies the speed digits.
-2. **Reflection and distance** has 6,644 triangles. Opaque windows hide the omitted interior. It uses material factors without image textures. Reflections always use this mesh. Camera and shadow passes switch at 24 pixels per metre or below.
-3. **Editing** depends on object and material names. Review the budgets in `export_car.py` after renaming parts. Changes to the console layout may require updating the legend projection. Check the in-game dashboard and trail origins after moving the instruments, exhausts or wing.
+1. **Main** uses the larger mesh. Cycles bakes material colour variation, tangent normals, roughness variation and ambient occlusion at 2048² on the reduced geometry. The exporter transfers shading normals from the body surfaces and draws the instrument and console markings onto a 1024² cutout sheet. The game supplies the speed digits.
+2. **Reflection and distance** uses the smaller mesh. Opaque windows hide the omitted interior. It uses material factors without image textures. Reflections always use this mesh. Camera and shadow passes switch at 24 pixels per metre or below.
+3. **Editing** depends on object and material names. On the four newer cars, the mesh object custom property `triangles` gives the main and reflection budgets. Zero omits the part. Review the shared budgets and panel exceptions in `export_car.py` after renaming parts. Changes to the console layout may require updating the legend projection. Check the in-game dashboard and trail origins after moving the instruments, exhausts or wing.
 
 ## Pivot conventions
 
