@@ -31,7 +31,7 @@ The intake vanes are a separate mirrored object. Check their ends and the small 
 
 ## Panel and trim details
 
-1. Hide **Bonnet outer** to inspect the inner skin. The edge rolls down along the gaps to the two **Lamp aperture** meshes and the **Nose bridge**. Each **Lamp lid** moves with its lamp. Check the shut lines at frame 1 and the wells at frame 75.
+1. Hide **Bonnet outer** to inspect the inner skin. The edge rolls down along the gaps to the two **Lamp aperture** meshes and the **Nose bridge**. Each **Lamp lid** moves with its lamp. The lens sits inside the opening in the carrier. Check the lower apron against the well floor with the lamp down and the front lip at frame 16. Check the shut lines at frame 1 and the wells at frame 75.
 2. Each **Hemmed skin** wraps into its hinge and latch returns. The opening around **Flush release** is part of the door mesh. Check **Side graphics** after reshaping the door.
 3. **Drop glass** has rounded corners and a Solidify modifier. The **Belt scraper** moves with the door. The **Division channel** and upper seals stay on the body.
 4. Each **Backrest** and **Squab** has a continuous subdivision cage. Preserve the **Sew lines** UVs for the packed **Seat double stitch** texture on **Seat leather** and **Seat suede**.
@@ -56,7 +56,7 @@ The design follows the concept sheet. These photos and sections informed how par
 
 ## Runtime export
 
-The master (347,905 triangles before modifiers, 888,693 with the rear quarter at level 3 and other modifiers at viewport settings, excluding lettering) includes extra details and a revised wing position. The game still uses the previous 60,602-triangle GLB. Editing the master leaves that file unchanged. Before replacing the runtime asset, prepare a lighter mesh with runtime texture maps, check the trail sockets against the new wing, and exclude the studio, cameras and demonstration speed display. Blender shader nodes such as procedural grain and bump need conversion for glTF.
+The master (355,533 triangles before modifiers, 898,097 with the rear quarter at level 3 and other modifiers at viewport settings, excluding lettering) includes extra details and a revised wing position. The game still uses the previous 60,602-triangle GLB. Editing the master leaves that file unchanged. Before replacing the runtime asset, prepare a lighter mesh with runtime texture maps, check the trail sockets against the new wing, and exclude the studio, cameras and demonstration speed display. Blender shader nodes such as procedural grain and bump need conversion for glTF.
 
 The remaining Python utilities support GLB export. `tangents.py` fills missing tangent directions and `headlights.py` attaches spotlights to exported meshes. Run `python3 art/verify.py` from the repository root to validate the shipped Fastback GLB.
 
