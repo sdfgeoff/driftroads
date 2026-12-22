@@ -301,7 +301,9 @@ impl Render {
         let kick = view_rotation * c.boost_kick();
         eye += kick;
         target -= kick * 1.25;
-        let cabin = self.rig.cockpit && self.rig.model[id] == 0 && c.wait <= 0.;
+        let cabin = self.rig.cockpit
+            && !vehicle::ASSETS[self.rig.model[id]].lods.is_empty()
+            && c.wait <= 0.;
         let mut up = local_up + right * c.bank * 0.075;
         let mut fov = 0.95 + rush * 0.30;
         if menu || cabin {

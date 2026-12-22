@@ -23,11 +23,11 @@ pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
         tip: vec3(0.968, 0.675, -2.404),
     },
     Asset {
-        lods: &[],
-        glb: include_bytes!("../../assets/placeholders/08-longbow.glb"),
+        lods: &[(24., include_bytes!("../../assets/longbow-lod.glb"))],
+        glb: include_bytes!("../../assets/longbow.glb"),
         paint: 0xec5325,
-        engine: vec3(0.584, -0.199, -2.47),
-        tip: vec3(1.035, 0.439, -2.367),
+        engine: vec3(0.53, -0.17, -2.26),
+        tip: vec3(1.14, 0.355, -2.14),
     },
     Asset {
         lods: &[],

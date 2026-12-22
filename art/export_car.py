@@ -1,4 +1,4 @@
-"""Export the Fastback master in a disposable background Blender process."""
+"""Export a vehicle master in a disposable background Blender process."""
 
 import bpy
 import bmesh
@@ -190,13 +190,13 @@ def attach_legends(data):
 
 def reduce_model(low):
     S.frame_set(1)
-    objects = list(D.collections["Fastback"].all_objects)
+    objects = list(D.collections[MODEL].all_objects)
     parts = {}
     for obj in objects:
         if obj.type != "MESH":
             continue
         key = obj.name.removesuffix(".L").removesuffix(".R")
-        budget = BUDGETS.get(key, (54, 0))[low]
+        budget = obj.get("triangles", BUDGETS.get(key, (54, 0)))[int(low)]
         if not budget or not obj.data.polygons:
             continue
         pivot = obj.parent or obj
@@ -225,6 +225,10 @@ def reduce_model(low):
             )
             bm.to_mesh(obj.data)
             bm.free()
+        # Keep the quad strips along painted two-tone boundaries intact.
+        if key in {"Front fender", "Door skin", "Haunch"} and not low:
+            obj.modifiers.clear()
+            continue
         if estimate > budget:
             smooth = key in {
                 "Rear quarter",
@@ -306,7 +310,7 @@ def reduce_model(low):
 def export(objects, low, images):
     import json, struct
 
-    path = OUT / ("fastback-lod.glb" if low else "fastback.glb")
+    path = OUT / (MODEL.lower() + ("-lod.glb" if low else ".glb"))
     # Export factors separately so tiny surfaces are stable below one texel.
     settings = {}
     patterned = set()
@@ -532,8 +536,9 @@ def bake(objects):
 args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 if not bpy.app.background or args not in (["high"], ["low"]):
     raise SystemExit(
-        "Run blender -b art/Fastback.blend -Y -P art/export_fastback.py -- high or low"
+        "Run blender -b art/Fastback.blend -Y -P art/export_car.py -- high or low"
     )
+MODEL = Path(D.filepath).stem
 low = args[0] == "low"
 S.frame_end = 113
 labels = None if low else legends()

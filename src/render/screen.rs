@@ -51,7 +51,9 @@ impl Render {
                 let c = &cars[id];
                 if !game.paused
                     && !game.finished
-                    && (!self.rig.cockpit || self.rig.model[id] != 0 || c.wait > 0.)
+                    && (!self.rig.cockpit
+                        || vehicle::ASSETS[self.rig.model[id]].lods.is_empty()
+                        || c.wait > 0.)
                 {
                     self.gauge(width, c);
                 }

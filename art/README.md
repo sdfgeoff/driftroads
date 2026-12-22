@@ -59,15 +59,15 @@ The design follows the concept sheet. These photos and sections informed how par
 The Blender file stays editable. The exporter runs in a fresh background process for each level and never saves the scene. Use Blender 5.2 with NumPy and Pillow available in Blender’s Python. From the repository root run
 
 ```sh
-blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_fastback.py -- high &&
-blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_fastback.py -- low &&
+blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_car.py -- high &&
+blender -b art/Fastback.blend -Y --python-exit-code 1 -P art/export_car.py -- low &&
 cp target/game/fastback.glb target/game/fastback-lod.glb assets/ &&
 python3 art/verify.py && cargo test
 ```
 
 1. **Main** has 37,951 triangles. Cycles bakes material colour variation, tangent normals, roughness variation and ambient occlusion at 2048² on the reduced geometry. The exporter transfers shading normals from the body surfaces and draws the instrument and console markings onto a 1024² cutout sheet. The game supplies the speed digits.
 2. **Reflection and distance** has 6,644 triangles. Opaque windows hide the omitted interior. It uses material factors without image textures. Reflections always use this mesh. Camera and shadow passes switch at 24 pixels per metre or below.
-3. **Editing** depends on object and material names. Review the budgets in `export_fastback.py` after renaming parts. Changes to the console layout may require updating the legend projection. Check the in-game dashboard and trail origins after moving the instruments, exhausts or wing.
+3. **Editing** depends on object and material names. Review the budgets in `export_car.py` after renaming parts. Changes to the console layout may require updating the legend projection. Check the in-game dashboard and trail origins after moving the instruments, exhausts or wing.
 
 ## Pivot conventions
 

@@ -16,7 +16,7 @@ Choose single-player against the CPU or two to four local players. Pick a course
 Single-player races accept either of the first two layouts.
 
 1. SDL gamepads fill seats from the last player backwards. With one pad and two players, player 2 gets the pad. Use the D-pad to select, A to confirm or jump, left stick to steer, right trigger for throttle, X for overdrive, left trigger to brake and Start to pause. The keyboard remains active.
-2. The Fastback has a detailed interior and working instruments. Longbow, Crossfire, Revenant and Sundowner have [exterior blockouts](assets/placeholders/README.md) and individual handling. Inspect and cockpit view are available on the Fastback.
+2. Each car has individual handling. Choose Inspect to explore cars with a detailed cabin and working instruments.
 3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
 4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
 

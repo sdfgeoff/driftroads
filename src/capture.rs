@@ -78,8 +78,18 @@ impl Capture {
         if let Mode::Still(ref arg) = self.mode {
             let name = arg.as_str();
             r.rig.preview(name);
+            if let Some(id) = std::env::args().skip(2).find_map(|a| {
+                a.strip_prefix("--car=")
+                    .and_then(|n| CHASSIS.iter().position(|c| c.name.eq_ignore_ascii_case(n)))
+            }) {
+                r.rig.model[0] = id;
+            }
             if let Some(shot) = self.reference() {
-                r.reference = Some(shot);
+                r.reference = Some(if r.rig.model[0] == 1 {
+                    shot.wider()
+                } else {
+                    shot
+                });
                 r.rig.lamps = shot.lamps as i32 as f32;
             }
             if std::env::args().skip(2).any(|a| a == "--lights-off") {

@@ -30,6 +30,10 @@ impl Reference {
             lamps: name == "--match-front",
         })
     }
+    pub(crate) fn wider(mut self) -> Self {
+        self.pixels_per_metre *= 0.82;
+        self
+    }
     pub(super) fn camera(self, c: &Car) -> (Vec3, Vec3, Vec3, f32) {
         let (x, z) = self.azimuth.to_radians().sin_cos();
         let (y, h) = self.elevation.to_radians().sin_cos();

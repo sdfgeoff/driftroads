@@ -3,7 +3,7 @@
 | Vehicle | Concept | Build notes |
 | --- | --- | --- |
 | Fastback Tuner | [06](06-fastback-tuner.png) | [Detailed model](../art/README.md) |
-| Longbow | [08](08-longbow.png) | [Exterior](../assets/placeholders/README.md) |
+| Longbow | [08](08-longbow.png) | [Blender master](../art/Longbow.blend) |
 | Crossfire | [10](10-crossfire.png) | [Exterior](../assets/placeholders/README.md) |
 | Revenant | [11](11-revenant.png) | [Exterior](../assets/placeholders/README.md) |
 | Sundowner | [12](12-sundowner.png) | [Exterior](../assets/placeholders/README.md) |
