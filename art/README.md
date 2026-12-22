@@ -4,7 +4,7 @@ Each Blender file contains an editable vehicle, packed textures and a studio. Th
 
 | Master | Main triangles | Reflection triangles | Distinctive parts |
 | --- | ---: | ---: | --- |
-| [Fastback](Fastback.blend) | 37,951 | 6,644 | Active wing and pop-ups |
+| [Fastback](Fastback.blend) | 39,285 | 6,646 | Active wing and pop-ups |
 | [Longbow](Longbow.blend) | 42,104 | 6,418 | Induction vents, six rear claws, copper vanes |
 | [Crossfire](Crossfire.blend) | 48,632 | 7,653 | Box wing, strakes, packed checker mask |
 | [Revenant](Revenant.blend) | 42,051 | 7,090 | Crescent quarters, rear light pipes, four central outlets |
