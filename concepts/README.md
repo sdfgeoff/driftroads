@@ -5,7 +5,7 @@
 | Fastback Tuner | [06](06-fastback-tuner.png) | [Detailed model](../art/README.md) |
 | Longbow | [08](08-longbow.png) | [Blender master](../art/Longbow.blend) |
 | Crossfire | [10](10-crossfire.png) | [Blender master](../art/Crossfire.blend) |
-| Revenant | [11](11-revenant.png) | [Exterior](../assets/placeholders/README.md) |
+| Revenant | [11](11-revenant.png) | [Blender master](../art/Revenant.blend) |
 | Sundowner | [12](12-sundowner.png) | [Exterior](../assets/placeholders/README.md) |
 
 ## Longbow art direction

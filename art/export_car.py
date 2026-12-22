@@ -225,8 +225,19 @@ def reduce_model(low):
             )
             bm.to_mesh(obj.data)
             bm.free()
-        # Keep the quad strips along painted two-tone boundaries intact.
-        if key in {"Front fender", "Door skin", "Haunch"} and not low:
+        # Preserve quad strips along paint boundaries and curved intake lips.
+        if (
+            key
+            in {
+                "Front fender",
+                "Door skin",
+                "Haunch",
+                "Crescent quarter",
+                "Nose sweep",
+                "Door pressing",
+            }
+            and not low
+        ):
             obj.modifiers.clear()
             continue
         if estimate > budget:
@@ -535,9 +546,7 @@ def bake(objects):
 
 args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 if not bpy.app.background or args not in (["high"], ["low"]):
-    raise SystemExit(
-        "Run blender -b art/Fastback.blend -Y -P art/export_car.py -- high or low"
-    )
+    raise SystemExit("Run blender -b art/Fastback.blend -Y -P art/export_car.py -- high or low")
 MODEL = Path(D.filepath).stem
 low = args[0] == "low"
 S.frame_end = 113

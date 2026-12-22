@@ -73,7 +73,7 @@ pub static CHASSIS: [Chassis; 5] = [
     },
     Chassis {
         name: "Revenant",
-        footprint: [1.28, 2.48, 2.52],
+        footprint: [1.26, 2.59, 2.63],
         throttle_speed: 80.,
         grip: 9.,
         multiplier: 1.24,

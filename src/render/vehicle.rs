@@ -37,11 +37,11 @@ pub(super) static ASSETS: [Asset; CHASSIS.len()] = [
         tip: vec3(1.14, 0.717, -2.44),
     },
     Asset {
-        lods: &[],
-        glb: include_bytes!("../../assets/placeholders/11-revenant.glb"),
+        lods: &[(24., include_bytes!("../../assets/revenant-lod.glb"))],
+        glb: include_bytes!("../../assets/revenant.glb"),
         paint: 0x811754,
-        engine: vec3(0.209, -0.192, -2.47),
-        tip: vec3(0.972, 0.346, -2.373),
+        engine: vec3(0.175, -0.178, -2.58),
+        tip: vec3(1.065, 0.312, -2.43),
     },
     Asset {
         lods: &[],
