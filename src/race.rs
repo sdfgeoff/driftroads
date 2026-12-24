@@ -121,13 +121,14 @@ pub struct Car {
     pub v: Vec3,
     pub yaw: f32,
     spin: f32,
+    skid: f32,
     pub road: Frame,
     pub distance: f32,
     launch_up: Vec3,
     pub wheel: f32,
     pub camera_yaw: f32,
     pub finish: Option<f32>,
-    elapsed: f32,
+    pub elapsed: f32,
     pub bank: f32,
     pitch: f32,
     tumble: Vec3,
@@ -310,6 +311,21 @@ impl Car {
         } else {
             lane
         };
+        let moving = t
+            .hazards
+            .iter()
+            .find(|h| (-5. ..105.).contains(&(h.at - s)));
+        let lane = if let Some(h) = moving.filter(|h| h.pendulum && h.at - s < 68.) {
+            let arrival = self.elapsed + (h.at - s) / speed.max(48.);
+            let x = h.pose(arrival).0;
+            if x.abs() < 1. && h.at - s < 35. {
+                self.road.local(self.p).x.signum() * 6.
+            } else {
+                -x.signum() * 6.
+            }
+        } else {
+            lane
+        };
         let target = self.road.rot.conjugate() * (t.at(s + look).point(lane, 0.) - self.p);
         let angle = target.x.atan2(target.z);
         let error = angle - self.yaw;
@@ -320,14 +336,16 @@ impl Car {
             f.right().dot(t.at(s + ahead + 12.).forward()).abs()
         };
         let corner = bend(0.).max(bend(18.)).max(bend(36.));
-        let weaving = t
-            .blocks
-            .iter()
-            .any(|&(at, x)| x.abs() >= 3. && (0. ..105.).contains(&(at - s)));
+        let weaving = moving.is_some()
+            || t.blocks
+                .iter()
+                .any(|&(at, x)| x.abs() >= 3. && (0. ..105.).contains(&(at - s)));
         let braking = (corner > 0.21 || weaving) && speed > 62.;
         Input {
             steer: (error.sin() * 6.).clamp(-1., 1.),
-            jump: t.gaps.iter().any(|&(a, _)| (0.0..11.0).contains(&(a - s)))
+            jump: moving
+                .is_some_and(|h| !self.air && !h.pendulum && (0. ..21.).contains(&(h.at - s)))
+                || t.gaps.iter().any(|&(a, _)| (0.0..11.0).contains(&(a - s)))
                 || t.blocks
                     .iter()
                     .any(|&(a, x)| x.abs() < 3. && (0.0..21.).contains(&(a - s))),
@@ -390,10 +408,17 @@ impl Car {
                 s = end + 4.;
             }
         }
+        // A moving obstacle could sweep across a stationary respawn.
+        for h in &t.hazards {
+            if (-6. ..24.).contains(&(h.at - s)) {
+                s = h.at + 6.;
+            }
+        }
         s
     }
 
     fn step(&mut self, t: &Track, k: Input) {
+        self.elapsed += DT;
         if self.wait > 0. {
             self.wait -= DT;
             if !self.exploded {
@@ -451,8 +476,8 @@ impl Car {
         let old = self.p;
         self.wheel = k.steer;
         self.yaw += (k.steer * self.chassis.turn_rate + self.spin) * DT;
-        // Stabilizers arrest a spin, but the driver must correct the heading.
-        self.spin *= 1. - DT * (2. + 0.25 * self.chassis.grip);
+        // Angular drag from the hover stabilizers.
+        self.spin *= 1. - DT * (3. + 0.25 * self.chassis.grip);
         self.yaw = self.yaw.sin().atan2(self.yaw.cos());
         let lag = self.yaw - self.camera_yaw;
         self.camera_yaw += lag.sin().atan2(lag.cos()) * DT * 12.;
@@ -491,11 +516,16 @@ impl Car {
                 );
             let velocity_heading = local.x.atan2(local.z);
             let delta = self.yaw - velocity_heading;
+            // With the pads sliding, align the body to the velocity before
+            // regaining lateral traction. Airborne cars retain their momentum.
+            let slip_angle = delta.sin().atan2(delta.cos());
+            self.yaw -= slip_angle * self.skid * DT * self.chassis.grip * 0.46;
+            self.skid *= 1. - DT * (if k.brake { 6. } else { 3. });
             let heading = if magnitude < 1. {
                 self.yaw
             } else {
                 velocity_heading
-                    + delta.sin().atan2(delta.cos()) * DT * self.chassis.grip * self.grip
+                    + slip_angle * DT * self.chassis.grip * self.grip * (1. - self.skid)
             };
             self.v = self.road.rot * vec3(next * heading.sin(), 0., next * heading.cos());
         }
@@ -515,15 +545,42 @@ impl Car {
         }
         self.road = next;
         let local = next.local(self.p);
-        for &(at, offset) in &t.blocks {
-            if (s - at).abs() < 2.8 && (local.x - offset).abs() < 5. && local.y < 1.25 {
-                self.recover(at + 6.);
-                self.exploded = true;
-                self.v = Vec3::ZERO;
-                self.thrust = 0.;
-                self.trail.clear();
-                return;
+        let barrier = t.blocks.iter().find(|&&(at, offset)| {
+            (s - at).abs() < 2.8 && (local.x - offset).abs() < 5. && local.y < 1.25
+        });
+        let moving = t.hazards.iter().find(|h| {
+            if (s - h.at).abs() > 7. {
+                return false;
             }
+            let (x, y) = h.pose(self.elapsed);
+            let point = self.facing().conjugate() * (t.at(h.at).point(x, y) - self.p);
+            let [w, tail, nose] = self.chassis.footprint;
+            if h.pendulum {
+                let near = point.clamp(vec3(-w, 0.35, -tail), vec3(w, 1.55, nose));
+                point.distance_squared(near) < crate::track::BALL_RADIUS.powi(2)
+            } else {
+                let (sin, cos) = self.yaw.sin_cos();
+                let extent = |a: f32, b: f32| crate::track::SLIDER_HALF * a.abs() + 0.85 * b.abs();
+                let frame = t.at(h.at);
+                let center = self.p + self.facing() * Vec3::Z * ((nose - tail) * 0.5);
+                let limits = frame.local(center);
+                let length = (nose + tail) * 0.5;
+                // Test the slider axes as well as the car axes at oblique approaches.
+                point.y > -0.5
+                    && (limits.x - x).abs()
+                        < crate::track::SLIDER_HALF + w * cos.abs() + length * sin.abs()
+                    && limits.z.abs() < 0.85 + w * sin.abs() + length * cos.abs()
+                    && point.x.abs() < w + extent(cos, sin)
+                    && (point.z.clamp(-tail, nose) - point.z).abs() < extent(sin, cos)
+            }
+        });
+        if let Some(at) = barrier.map(|b| b.0).or_else(|| moving.map(|h| h.at)) {
+            self.recover(at + 6.);
+            self.exploded = true;
+            self.v = Vec3::ZERO;
+            self.thrust = 0.;
+            self.trail.clear();
+            return;
         }
         if self.air && local.y > 15. {
             self.fall(self.safe, 0.);
@@ -615,21 +672,21 @@ pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
     for (id, &input) in keys.iter().enumerate() {
         let car = &mut cars[id];
         if car.finish.is_some() {
+            car.elapsed += DT;
             car.coast(t);
             continue;
         }
         let previous = car.distance;
+        let start_time = car.elapsed;
         let recovering = car.wait > 0.;
         car.step(t, input);
         if car.distance >= t.end() && car.wait <= 0. {
             let fraction =
                 ((t.end() - previous) / (car.distance - previous).max(0.0001)).clamp(0., 1.);
-            car.finish = Some(car.elapsed + fraction * DT);
-            car.elapsed += DT;
+            car.finish = Some(start_time + fraction * DT);
             begin_runout(cars, id, t);
             continue;
         }
-        car.elapsed += DT;
         if recovering && car.wait == 0. {
             // Leave space for another driver on the landing, including one
             // arriving at speed or recovering on this same tick.
@@ -680,7 +737,7 @@ pub fn standings(cars: &[Car]) -> Vec<usize> {
 }
 
 // Equal-mass rigid bodies in the local road plane. The centre of the
-// collision rectangle can be ahead of the vehicle origin on a long nose.
+// collision hull can be ahead of the vehicle origin on a long nose.
 struct Hull {
     center: Vec3,
     axes: [Vec3; 2],
@@ -698,8 +755,32 @@ impl Hull {
             half: [width, (nose + tail) * 0.5],
         }
     }
-    fn radius(&self, axis: Vec3) -> f32 {
-        self.half[0] * axis.dot(self.axes[0]).abs() + self.half[1] * axis.dot(self.axes[1]).abs()
+    // A disk trimmed to the two flanks. The front and rear arcs meet
+    // the straight sides at these four corners, preserving overall length.
+    fn corners(&self) -> [Vec3; 4] {
+        let x = self.axes[0] * self.half[0];
+        let z = self.axes[1] * (self.half[1].powi(2) - self.half[0].powi(2)).sqrt();
+        [x + z, x - z, -x + z, -x - z]
+    }
+    fn support(&self, n: Vec3) -> Vec3 {
+        let [w, r] = self.half;
+        let x = n.dot(self.axes[0]) * r;
+        if x.abs() <= w {
+            return n * r;
+        }
+        self.axes[0] * (w * x.signum())
+            + self.axes[1] * (n.dot(self.axes[1]).signum() * (r * r - w * w).sqrt())
+    }
+    // Tangent interval of the supporting feature. Only a flat flank
+    // has a nonzero span. Use the midpoint when two flanks meet.
+    fn span(&self, n: Vec3, tangent: Vec3) -> (f32, f32) {
+        if n.dot(self.axes[1]).abs() < 1e-5 {
+            let z = (self.half[1].powi(2) - self.half[0].powi(2)).sqrt();
+            (-z, z)
+        } else {
+            let p = self.support(n).dot(tangent);
+            (p, p)
+        }
     }
     fn inverse_inertia(&self) -> f32 {
         3. / (self.half[0].powi(2) + self.half[1].powi(2))
@@ -721,12 +802,20 @@ fn collide(a: &mut Car, b: &mut Car, t: &Track) -> bool {
     }
     let up = (ua + ub).normalize();
     let (left, right) = (Hull::new(a, up), Hull::new(b, up));
-    let offset = right.center - left.center;
+    let offset = (right.center - left.center).reject_from_normalized(up);
     let mut depth = f32::INFINITY;
     let mut n = Vec3::ZERO;
-    for axis in [left.axes, right.axes].into_iter().flatten() {
+    // Separating axes for side/side, arc/arc and corner/arc contacts.
+    let axes = [left.axes[0], right.axes[0], offset]
+        .into_iter()
+        .chain(left.corners().map(|p| offset - p))
+        .chain(right.corners().map(|p| offset + p));
+    for direction in axes {
+        let Some(axis) = direction.try_normalize() else {
+            continue;
+        };
         let separation = offset.dot(axis);
-        let overlap = left.radius(axis) + right.radius(axis) - separation.abs();
+        let overlap = (left.support(axis) + right.support(axis)).dot(axis) - separation.abs();
         if overlap <= 0.0001 {
             return false;
         }
@@ -735,12 +824,11 @@ fn collide(a: &mut Car, b: &mut Car, t: &Track) -> bool {
             n = axis * separation.signum();
         }
     }
-    // Midpoint of the shared contact span. A rear-quarter tap has a long
-    // lever arm, while a square bumper hit passes through the centre.
     let tangent = n.cross(up);
     let d = offset.dot(tangent);
-    let (l, r) = (left.radius(tangent), right.radius(tangent));
-    let arm_a = ((-l).max(d - r) + l.min(d + r)) * 0.5;
+    let (l0, l1) = left.span(n, tangent);
+    let (r0, r1) = right.span(-n, tangent);
+    let arm_a = 0.5 * (l0.max(d + r0) + l1.min(d + r1));
     let arm_b = arm_a - d;
     let closing = (a.v - b.v).dot(n) + a.spin * arm_a - b.spin * arm_b;
     if closing > 0. {
@@ -748,8 +836,12 @@ fn collide(a: &mut Car, b: &mut Car, t: &Track) -> bool {
         let impulse = 1.18 * closing / (2. + ia * arm_a * arm_a + ib * arm_b * arm_b);
         a.v -= n * impulse;
         b.v += n * impulse;
-        a.spin = (a.spin - impulse * arm_a * ia).clamp(-3., 3.);
-        b.spin = (b.spin + impulse * arm_b * ib).clamp(-3., 3.);
+        a.spin -= impulse * arm_a * ia;
+        b.spin += impulse * arm_b * ib;
+        for car in [&mut *a, &mut *b] {
+            let lateral = impulse * n.dot(car.facing() * Vec3::X).abs();
+            car.skid = car.skid.max((lateral / 6. + car.spin.abs() / 4.).min(1.));
+        }
         if closing > 1. {
             let kick = (closing * 0.02).min(0.19);
             a.impact = a.impact.max(kick);

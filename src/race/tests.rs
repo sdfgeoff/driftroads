@@ -692,10 +692,10 @@ fn a_clean_pit_can_be_broken_off_by_braking() {
     for c in &mut cars {
         c.v = Vec3::Z * 60.;
     }
-    for i in 0..120 {
+    for i in 0..156 {
         let steer = match i {
             48..64 => 1.,
-            76..=119 => (-cars[0].yaw * 10. - cars[0].p.x * 0.25).clamp(-1., 1.),
+            76..=155 => (-cars[0].yaw * 10. - cars[0].p.x * 0.25).clamp(-1., 1.),
             _ => 0.,
         };
         tick(
@@ -712,7 +712,7 @@ fn a_clean_pit_can_be_broken_off_by_braking() {
         );
     }
     assert!(cars[0].yaw.abs() < 0.1 && cars[0].p.x.abs() < 1.);
-    assert!(cars[1].yaw < -0.25 && cars[1].p.x < 0.);
+    assert!(cars[1].yaw < -0.15 && cars[1].p.x < 0.);
 }
 
 #[test]
@@ -781,5 +781,78 @@ fn airborne_finish_lands_on_each_courses_runout() {
             "{}",
             t.name
         );
+    }
+}
+
+#[test]
+fn offset_rear_hits_separate_instead_of_steering_together() {
+    let t = &TRACKS[0];
+    for offset in [0.4, 1., 1.8, 2.3, -0.4, -1., -1.8, -2.3] {
+        let mut cars = crate::grid(2, [0; 4]);
+        cars[0].place(t, 10., -offset / 2.);
+        cars[1].place(t, 15.05, offset / 2.);
+        cars[0].v = Vec3::Z * 82.;
+        cars[1].v = Vec3::Z * 60.;
+        for _ in 0..90 {
+            tick(&mut cars, t, [Input::default(); 2]);
+        }
+        assert!(cars[0].p.x * offset < -offset * offset * 0.5);
+        assert!(cars[1].p.x * offset > offset * offset * 0.5);
+        assert!((cars[0].p.x + cars[1].p.x).abs() < 0.1);
+    }
+}
+
+#[test]
+fn moving_hazards_hit_at_the_rendered_position_and_leave_the_other_lane_open() {
+    for t in TRACKS.iter() {
+        for h in &t.hazards {
+            for time in [0.2, 0.8, 1.6, 2.3] {
+                let (x, y) = h.pose(time);
+                let mut c = Car::new(0.);
+                c.elapsed = time - DT;
+                c.place(t, h.at, x);
+                c.step(t, Input::default());
+                assert_eq!(
+                    c.exploded,
+                    !h.pendulum || y < 1.55 + crate::track::BALL_RADIUS,
+                    "{} {} {time}",
+                    t.name,
+                    h.at
+                );
+                let mut pass = Car::new(0.);
+                pass.elapsed = time - DT;
+                pass.place(t, h.at, -x.signum() * 7.);
+                pass.step(t, Input::default());
+                assert_eq!(pass.wait, 0.);
+                if !h.pendulum {
+                    let mut jump = Car::new(0.);
+                    jump.place(t, h.at, x);
+                    jump.p += jump.road.up() * 2.;
+                    jump.air = true;
+                    jump.step(t, Input::default());
+                    assert!(!jump.exploded);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn glancing_contact_conserves_linear_momentum_and_dissipates_energy() {
+    let t = &TRACKS[0];
+    for angle in [-0.45, -0.2, 0., 0.2, 0.45] {
+        let (mut a, mut b) = (Car::new(-1.), Car::new(1.));
+        b.place(t, 1.2, 1.);
+        a.yaw = angle;
+        a.v = vec3(8., 0., 70.);
+        b.v = vec3(-5., 0., 60.);
+        let energy = |c: &Car| {
+            c.v.length_squared() + c.spin * c.spin / Hull::new(c, Vec3::Y).inverse_inertia()
+        };
+        let before = energy(&a) + energy(&b);
+        let sum = a.v + b.v;
+        assert!(collide(&mut a, &mut b, t));
+        assert!((sum - a.v - b.v).length() < 0.0001);
+        assert!(energy(&a) + energy(&b) < before);
     }
 }

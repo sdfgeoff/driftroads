@@ -1,5 +1,5 @@
 use super::*;
-use crate::track::Prop;
+use crate::track::{Prop, BALL_RADIUS, PIVOT, SLIDER_HALF};
 use std::cell::RefCell;
 
 const SOLID: usize = 0;
@@ -45,13 +45,30 @@ impl Course {
         &mut self,
         g: &gl::Context,
         t: &Track,
+        time: f32,
         stream: gl::VertexArray,
         stream_buffer: gl::Buffer,
     ) {
+        // Moving chunks occupy a fixed prefix. Upload their current pose once
+        // before any shadow, reflection or player views draw the course.
+        let mut builder = Builder::default();
+        builder.movers(t, time);
         if self.track.as_ref() == Some(&t.name) {
+            if !builder.vertices.is_empty() {
+                for (chunk, updated) in self.chunks.iter_mut().zip(builder.chunks) {
+                    chunk.center = updated.center;
+                    chunk.extent = updated.extent;
+                }
+                g.bind_buffer(gl::ARRAY_BUFFER, Some(self.buffer));
+                g.buffer_sub_data_u8_slice(
+                    gl::ARRAY_BUFFER,
+                    0,
+                    bytemuck::cast_slice(&builder.vertices),
+                );
+                g.bind_buffer(gl::ARRAY_BUFFER, Some(stream_buffer));
+            }
             return;
         }
-        let mut builder = Builder::default();
         builder.build(t);
         self.chunks = builder.chunks;
         self.track = Some(t.name.clone());
@@ -146,8 +163,115 @@ impl Builder {
     fn strip(&mut self, a: Vec3, b: Vec3, delta: Vec3, color: u32, detail: usize) {
         self.quad(a, b, b + delta, a + delta, color, detail);
     }
+    fn box_at(&mut self, p: Vec3, f: Frame, half: Vec3, color: u32) {
+        let axes = [f.right() * half.x, f.up() * half.y, f.forward() * half.z];
+        for i in 0..3 {
+            let (u, v) = (axes[(i + 1) % 3], axes[(i + 2) % 3]);
+            for sign in [-1., 1.] {
+                let c = p + axes[i] * sign;
+                self.quad(c - u - v, c + u - v, c + u + v, c - u + v, color, SOLID);
+            }
+        }
+    }
+    fn movers(&mut self, t: &Track, time: f32) {
+        for h in &t.hazards {
+            let f = t.at(h.at);
+            let (x, y) = h.pose(time);
+            let p = f.point(x, y);
+            if h.pendulum {
+                let pivot = f.point(0., PIVOT);
+                let axis = (pivot - p).normalize();
+                let across = axis.cross(f.forward());
+                for side in [-1., 1.] {
+                    let d = across * side * 0.13;
+                    self.beam(p + d, pivot + d, across * 0.09, GOLD);
+                }
+                // Faceted steel shell with equatorial warning bands.
+                let ring = |lat: f32, i: usize| {
+                    let (sin, cos) = (i as f32 * std::f32::consts::TAU / 20.).sin_cos();
+                    let (up, r) = lat.sin_cos();
+                    p + BALL_RADIUS * (axis * up + (across * cos + f.forward() * sin) * r)
+                };
+                let bands = [
+                    -1.57, -1.28, -0.98, -0.68, -0.39, -0.28, -0.13, 0.13, 0.28, 0.39, 0.68, 0.98,
+                    1.28, 1.57,
+                ];
+                for (j, pair) in bands.windows(2).enumerate() {
+                    for i in 0..20 {
+                        let c = match j {
+                            4 | 8 => PK,
+                            6 if i % 2 == 0 => GOLD,
+                            6 => 0x150d20,
+                            0 | 12 => 0xff7036,
+                            _ => [
+                                0x271933, 0x372041, 0x49264a, 0x63284c, 0x894367, 0xaa5174,
+                                0xc17891,
+                            ][j / 2],
+                        };
+                        self.quad(
+                            ring(pair[0], i),
+                            ring(pair[0], i + 1),
+                            ring(pair[1], i + 1),
+                            ring(pair[1], i),
+                            c,
+                            SOLID,
+                        );
+                    }
+                }
+            } else {
+                self.box_at(p, f, vec3(SLIDER_HALF, 0.85, 0.85), 0x511235);
+                for side in [-1., 1.] {
+                    self.box_at(
+                        p + f.up() * side * 0.76,
+                        f,
+                        vec3(SLIDER_HALF, 0.085, 0.88),
+                        PK,
+                    );
+                    let edge = p + side * f.forward() * 0.86;
+                    for k in -4..=4 {
+                        let a = edge + f.right() * (k as f32 * 0.68 - 0.47) - f.up() * 0.57;
+                        self.beam(
+                            a,
+                            a + f.right() * 0.32,
+                            f.up() * 1.14 + f.right() * 0.56,
+                            GOLD,
+                        );
+                    }
+                }
+            }
+            self.finish();
+        }
+    }
+    fn supports(&mut self, t: &Track) {
+        for h in &t.hazards {
+            let f = t.at(h.at);
+            if h.pendulum {
+                for side in [-1., 1.] {
+                    let x = side * (t.width + 0.6);
+                    self.box_at(f.point(x, 6.7), f, vec3(0.55, 7.8, 0.58), 0x342650);
+                    self.box_at(f.point(x, 7.), f, vec3(0.13, 7., 0.6), PK);
+                }
+                let top = f.point(0., PIVOT);
+                self.box_at(top, f, vec3(t.width + 1.2, 0.5, 0.6), 0x432647);
+                self.box_at(top, f, vec3(t.width, 0.09, 0.62), GOLD);
+                self.box_at(top, f, vec3(0.84, 0.88, 0.8), 0x692344);
+            } else {
+                for side in [-1., 1.] {
+                    let p = f.p + side * f.forward() * 0.86;
+                    self.beam(
+                        p - f.right() * t.width,
+                        p + f.right() * t.width,
+                        f.forward() * 0.14,
+                        PK,
+                    );
+                }
+            }
+            self.finish();
+        }
+    }
     fn build(&mut self, t: &Track) {
         self.skyline(t);
+        self.supports(t);
         for &(f, prop) in &t.props {
             let w = t.width;
             match prop {

@@ -86,8 +86,13 @@ fn sun_center(c: &Car) -> Vec3 {
 impl Render {
     pub(super) fn prepare_race(&mut self, t: &Track, cars: &[Car]) {
         unsafe {
-            self.course
-                .ensure(&self.gl, t, self.stream, self.stream_buffer);
+            self.course.ensure(
+                &self.gl,
+                t,
+                cars[0].elapsed,
+                self.stream,
+                self.stream_buffer,
+            );
         }
         self.shadow_triangles = 0;
         if !self.rig.reflections && !self.rig.shadows {

@@ -38,6 +38,10 @@ Objects leave the next road connection unchanged. Split a straight into two piec
 2. `{"Slalom": {"offset": -4, "count": 5, "spacing": 56, "ahead": 12}}` places five barriers on alternating sides, starting 12 metres ahead. The optional `ahead` defaults to zero. The barriers follow upcoming pieces, including banked turns. Keep the sequence on solid road.
 3. `{"Scenery": "Skyline"}` generates the city for the entire course. Use it once. Portal, Halo and Beacon attach to the current connection.
 4. `{"Place": {"prop": "Beacon", "offset": [-15,-1,0], "roll": 12}}` moves a local prop and rotates it around the forward axis in degrees. Offset and roll default to zero.
+5. `{"Pendulum": {"period": 3.6, "phase": 0.25}}` hangs a 2.45 m radius wrecking ball from a gantry. The ball swings across the road and rises near the edges.
+6. `{"Slider": {"period": 2.4, "phase": 0}}` moves a 6.8 m wide, 1.7 m high barrier seven metres either side of centre. You can jump it.
+
+Both moving hazards use a period in seconds (minimum 1.5) and a phase in cycles. At the start of racing, phase 0 crosses centre moving right and 0.25 starts at the right extreme. Use a straight with a half-width of at least 10 m. Allow room for the vehicle to recover and accelerate before a gap. Hitting either hazard triggers the normal barrier explosion.
 
 Run `cargo test` after editing. The simulations check AI races and four-car finishes. Several regression tests use specific sections of the shipped courses, so review those fixtures if you change their layouts.
 

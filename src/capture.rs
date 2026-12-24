@@ -15,6 +15,7 @@ enum Mode {
     Race(&'static str),
     Reel,
     Finish,
+    Ram,
 }
 pub struct Capture {
     mode: Mode,
@@ -39,7 +40,11 @@ impl Capture {
             "--tour" => Mode::Tour,
             "--lineup" => Mode::Lineup,
             "--reel" => Mode::Reel,
+            "--ram-reel" => Mode::Ram,
             "--finish-reel" => Mode::Finish,
+            "--swing-reel" => Mode::Race("SWING SHIFT"),
+            "--crossflow-reel" => Mode::Race("CROSSFLOW"),
+            "--breaker-reel" => Mode::Race("BREAKER"),
             "--orbit-reel" => Mode::Race("ORBITAL"),
             "--vertigo-reel" => Mode::Race("VERTIGO"),
             "--menu" | "--map" | "--vertigo" | "--orbital" | "--loop" | "--inverted"
@@ -52,7 +57,7 @@ impl Capture {
             _ => return Err(format!("Unknown preview option {arg}")),
         };
         std::fs::create_dir_all("target").map_err(|e| e.to_string())?;
-        let recording = if matches!(mode, Mode::Reel | Mode::Finish | Mode::Race(_)) {
+        let recording = if matches!(mode, Mode::Reel | Mode::Finish | Mode::Ram | Mode::Race(_)) {
             Some((
                 File::create("target/motor.f32").map_err(|e| e.to_string())?,
                 audio::Motor::offline(),
@@ -212,6 +217,13 @@ impl Capture {
             if let Mode::Race(name) = self.mode {
                 game.level = course(name);
             }
+            if matches!(self.mode, Mode::Ram) {
+                let t = &TRACKS[0];
+                game.cars[0].place(t, 0., -0.9);
+                game.cars[1].place(t, 13., 0.9);
+                game.cars[0].v = glam::Vec3::Z * 92.;
+                game.cars[1].v = glam::Vec3::Z * 60.;
+            }
             if matches!(self.mode, Mode::Finish) {
                 game.level = 0;
                 let t = &TRACKS[0];
@@ -238,6 +250,22 @@ impl Capture {
                 r.rig.advance(1. / 30.);
             }
             Mode::Tour => r.rig.tour(self.frame),
+            Mode::Ram => {
+                for _ in 0..2 {
+                    tick(
+                        &mut game.cars,
+                        &TRACKS[0],
+                        [
+                            Input {
+                                gas: true,
+                                ..Default::default()
+                            },
+                            Input::default(),
+                        ],
+                    );
+                    game.time += DT;
+                }
+            }
             Mode::Finish => {
                 for _ in 0..4 {
                     if game.finished {
@@ -309,6 +337,7 @@ impl Capture {
                 self.result_frames += 1;
             }
             return Ok(match self.mode {
+                Mode::Ram => self.frame >= 100,
                 Mode::Finish | Mode::Race(_) => self.result_frames >= 60 || self.frame >= 2400,
                 _ => self.frame >= 600,
             });

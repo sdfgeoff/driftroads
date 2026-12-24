@@ -26,13 +26,13 @@ Cars automatically accelerate to cruising speed. Read the road edges to judge th
 
 ## Courses
 
-The nine courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves, turns, loops, straights, gaps, obstacles and scenery. [Track authoring](assets/TRACKS.md) explains how to connect them. Air Mail chains jumps across short platforms. Orbital introduces a full vertical loop. Vertigo combines an overpass, six jumps, a loop and a banked climbing spiral. The hover system holds the car to the road even at low speed. Jumping releases it and gravity acts toward the launch plane until landing.
+The twelve courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves, turns, loops, straights, gaps, obstacles and scenery. [Track authoring](assets/TRACKS.md) explains how to connect them. Air Mail chains jumps across short platforms. Orbital introduces a full vertical loop. Vertigo combines an overpass, six jumps, a loop and a banked climbing spiral. Swing Shift has seven swinging wrecking balls. Crossflow has nine sliding barriers you can jump or pass on the open side. Breaker combines both with a loop and a climbing hairpin. The hover system holds the car to the road even at low speed. Jumping releases it and gravity acts toward the launch plane until landing.
 
 ## Speed and jump timing
 
 1. Tap to make small steering corrections. Hold to reach full steering lock. Cars cruise at 216 km/h. Hold throttle to reach the speed shown in the picker. Grip determines how quickly momentum follows the nose. Tap overdrive on the road to spend one of four charges. The multiplier applies to throttle speed and the duration is in seconds. Release and tap again after the burst ends. Braking cancels the burst and slows the car to 86 km/h.
 2. You can jump until the tail clears the takeoff edge, and the nose can catch the far lip. At cruising speed you travel about 48 metres in the air. Landing never triggers overdrive.
-3. A square bumper hit transfers speed. To try a PIT manoeuvre, overlap the rival’s rear quarter, steer into it briefly, then tap the brake to disengage. Both cars can rotate. Countersteer to catch a slide.
+3. The 120 Hz solver uses equal masses, curved bumpers and straight flanks. A square bumper hit transfers speed. An offset bumper hit can push the two cars apart. Side contact applies torque according to the contact point and closing speed. To try a PIT manoeuvre, overlap the rival’s rear quarter, steer into it briefly, then tap the brake to disengage. Both cars can rotate. Countersteer to catch a slide.
 4. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
 
 ## Instruments and trails
@@ -69,7 +69,7 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 | Race | `--beam`, `--solo`, `--split`, `--mixed`, `--three`, `--four`, `--gap`, `--obstacle`, `--impact`, `--driver`, `--loop`, `--inverted`, `--climb` |
 | Staged finishes | `--waiting`, `--results`, `--finish-reel` (four-player video) |
 | Silent video | `--lineup`, `--tour` |
-| Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel` |
+| Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel`, `--swing-reel`, `--crossflow-reel`, `--breaker-reel`, `--ram-reel` (half speed) |
 
 Stills overwrite `target/preview.ppm`. Add `--lights-off` after a still option to check a scene without headlights. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz mono float samples to `target/motor.f32`. Treat `target/` as disposable build output.
 

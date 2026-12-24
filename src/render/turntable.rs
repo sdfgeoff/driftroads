@@ -112,7 +112,13 @@ impl Render {
                 0x144870,
             );
         }
-        for (at, offset) in t.blocks.iter().copied() {
+        let time = self.rig.clock;
+        for (at, offset) in t
+            .blocks
+            .iter()
+            .copied()
+            .chain(t.hazards.iter().map(|h| (h.at, h.pose(time).0)))
+        {
             let f = t.at(at);
             let p = f.point(offset * half / t.width, 0.);
             let a = f.right() * half * 0.6;
@@ -168,7 +174,7 @@ impl Render {
             x + w * 0.62,
             545.,
             scale,
-            &format!("{} barriers", t.blocks.len()),
+            &format!("{} hazards", t.blocks.len() + t.hazards.len()),
             PK,
         );
     }

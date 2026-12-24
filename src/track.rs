@@ -38,6 +38,14 @@ enum Asset {
     },
     Gap(f32),
     Barrier(f32),
+    Pendulum {
+        period: f32,
+        phase: f32,
+    },
+    Slider {
+        period: f32,
+        phase: f32,
+    },
     Slalom {
         #[serde(default)]
         ahead: f32,
@@ -109,11 +117,35 @@ static SKIES: LazyLock<std::collections::HashMap<String, Sky>> = LazyLock::new(|
     serde_json::from_str(include_str!("../assets/skies.json")).expect("invalid skies.json")
 });
 
+pub const BALL_RADIUS: f32 = 2.45;
+pub const PIVOT: f32 = 14.;
+pub const SLIDER_HALF: f32 = 3.4;
+
+pub struct Hazard {
+    pub at: f32,
+    pub pendulum: bool,
+    period: f32,
+    phase: f32,
+}
+impl Hazard {
+    // A common pose in road coordinates for collisions, rendering and pilot prediction.
+    pub fn pose(&self, time: f32) -> (f32, f32) {
+        let wave = (TAU * (time / self.period + self.phase)).sin();
+        if self.pendulum {
+            let (sin, cos) = (0.78 * wave).sin_cos();
+            (11.4 * sin, PIVOT - 11.4 * cos)
+        } else {
+            (7. * wave, 0.85)
+        }
+    }
+}
+
 pub struct Track {
     pub sky: &'static Sky,
     pub name: String,
     pub width: f32,
     pub gaps: Vec<(f32, f32)>,
+    pub hazards: Vec<Hazard>,
     pub blocks: Vec<(f32, f32)>,
     pub towers: Vec<Vec3>,
     pub road: Vec<RoadSpan>,
@@ -137,6 +169,7 @@ impl Track {
             name: course.name,
             width: course.width,
             gaps: vec![],
+            hazards: vec![],
             blocks: vec![],
             towers: vec![],
             road: vec![],
@@ -147,6 +180,15 @@ impl Track {
         for piece in course.assets {
             let (s, start) = *t.samples.last().unwrap();
             match piece {
+                Asset::Pendulum { period, phase } | Asset::Slider { period, phase } => {
+                    assert!(period >= 1.5 && t.width >= 10.);
+                    t.hazards.push(Hazard {
+                        at: s,
+                        period,
+                        phase,
+                        pendulum: matches!(piece, Asset::Pendulum { .. }),
+                    });
+                }
                 Asset::Barrier(x) => t.blocks.push((s, x)),
                 Asset::Slalom {
                     ahead,
