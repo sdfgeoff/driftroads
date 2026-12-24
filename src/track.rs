@@ -42,7 +42,8 @@ enum Asset {
         period: f32,
         phase: f32,
     },
-    Slider {
+    Rotor {
+        offset: f32,
         period: f32,
         phase: f32,
     },
@@ -119,24 +120,46 @@ static SKIES: LazyLock<std::collections::HashMap<String, Sky>> = LazyLock::new(|
 
 pub const BALL_RADIUS: f32 = 2.45;
 pub const PIVOT: f32 = 14.;
-pub const SLIDER_HALF: f32 = 3.4;
+pub const HUB: f32 = 10.6;
+pub const BLADE: Vec3 = Vec3::new(1., 5.15, 0.5);
+#[derive(Clone, Copy)]
+pub enum Motion {
+    Pendulum,
+    Rotor { offset: f32 },
+}
 
 pub struct Hazard {
     pub at: f32,
-    pub pendulum: bool,
+    pub motion: Motion,
     period: f32,
     phase: f32,
 }
 impl Hazard {
-    // A common pose in road coordinates for collisions, rendering and pilot prediction.
-    pub fn pose(&self, time: f32) -> (f32, f32) {
-        let wave = (TAU * (time / self.period + self.phase)).sin();
-        if self.pendulum {
-            let (sin, cos) = (0.78 * wave).sin_cos();
-            (11.4 * sin, PIVOT - 11.4 * cos)
-        } else {
-            (7. * wave, 0.85)
+    // Rotor period is the interval between consecutive blade passes.
+    pub fn angle(&self, time: f32) -> f32 {
+        let cycle = time / self.period + self.phase;
+        match self.motion {
+            Motion::Pendulum => 0.78 * (TAU * cycle).sin(),
+            Motion::Rotor { offset } => -offset.signum() * (cycle - cycle.round()) * TAU / 3.,
         }
+    }
+    pub fn pose(&self, time: f32) -> (f32, f32) {
+        let (sin, cos) = self.angle(time).sin_cos();
+        match self.motion {
+            Motion::Pendulum => (11.4 * sin, PIVOT - 11.4 * cos),
+            Motion::Rotor { offset } => (offset + 2. * BLADE.y * sin, HUB - 2. * BLADE.y * cos),
+        }
+    }
+    pub fn blades(&self, road: Frame, time: f32, offset: f32) -> [Frame; 3] {
+        let hub = road.point(offset, HUB);
+        let angle = self.angle(time);
+        std::array::from_fn(|i| {
+            let rot = road.rot * Quat::from_rotation_z(angle + i as f32 * TAU / 3.);
+            Frame {
+                p: hub - rot * Vec3::Y * BLADE.y,
+                rot,
+            }
+        })
     }
 }
 
@@ -180,13 +203,18 @@ impl Track {
         for piece in course.assets {
             let (s, start) = *t.samples.last().unwrap();
             match piece {
-                Asset::Pendulum { period, phase } | Asset::Slider { period, phase } => {
+                Asset::Pendulum { period, phase } | Asset::Rotor { period, phase, .. } => {
                     assert!(period >= 1.5 && t.width >= 10.);
                     t.hazards.push(Hazard {
                         at: s,
                         period,
                         phase,
-                        pendulum: matches!(piece, Asset::Pendulum { .. }),
+                        motion: if let Asset::Rotor { offset, .. } = piece {
+                            assert!(offset != 0. && offset.abs() < t.width);
+                            Motion::Rotor { offset }
+                        } else {
+                            Motion::Pendulum
+                        },
                     });
                 }
                 Asset::Barrier(x) => t.blocks.push((s, x)),

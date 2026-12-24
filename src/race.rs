@@ -1,3 +1,4 @@
+use crate::track::{Motion, BLADE};
 use glam::{vec3, Vec3};
 use std::collections::VecDeque;
 pub const RECOVERY: f32 = 1.6;
@@ -315,13 +316,17 @@ impl Car {
             .hazards
             .iter()
             .find(|h| (-5. ..105.).contains(&(h.at - s)));
-        let lane = if let Some(h) = moving.filter(|h| h.pendulum && h.at - s < 68.) {
-            let arrival = self.elapsed + (h.at - s) / speed.max(48.);
-            let x = h.pose(arrival).0;
-            if x.abs() < 1. && h.at - s < 35. {
-                self.road.local(self.p).x.signum() * 6.
+        let lane = if let Some(h) = moving.filter(|h| h.at - s < 68.) {
+            if let Motion::Rotor { offset } = h.motion {
+                -offset.signum() * 5.6
             } else {
-                -x.signum() * 6.
+                let arrival = self.elapsed + (h.at - s) / speed.max(48.);
+                let x = h.pose(arrival).0;
+                if x.abs() < 1. && h.at - s < 35. {
+                    self.road.local(self.p).x.signum() * 6.
+                } else {
+                    -x.signum() * 6.
+                }
             }
         } else {
             lane
@@ -343,9 +348,7 @@ impl Car {
         let braking = (corner > 0.21 || weaving) && speed > 62.;
         Input {
             steer: (error.sin() * 6.).clamp(-1., 1.),
-            jump: moving
-                .is_some_and(|h| !self.air && !h.pendulum && (0. ..21.).contains(&(h.at - s)))
-                || t.gaps.iter().any(|&(a, _)| (0.0..11.0).contains(&(a - s)))
+            jump: t.gaps.iter().any(|&(a, _)| (0.0..11.0).contains(&(a - s)))
                 || t.blocks
                     .iter()
                     .any(|&(a, x)| x.abs() < 3. && (0.0..21.).contains(&(a - s))),
@@ -552,26 +555,23 @@ impl Car {
             if (s - h.at).abs() > 7. {
                 return false;
             }
-            let (x, y) = h.pose(self.elapsed);
-            let point = self.facing().conjugate() * (t.at(h.at).point(x, y) - self.p);
+            let road = t.at(h.at);
             let [w, tail, nose] = self.chassis.footprint;
-            if h.pendulum {
-                let near = point.clamp(vec3(-w, 0.35, -tail), vec3(w, 1.55, nose));
-                point.distance_squared(near) < crate::track::BALL_RADIUS.powi(2)
-            } else {
-                let (sin, cos) = self.yaw.sin_cos();
-                let extent = |a: f32, b: f32| crate::track::SLIDER_HALF * a.abs() + 0.85 * b.abs();
-                let frame = t.at(h.at);
-                let center = self.p + self.facing() * Vec3::Z * ((nose - tail) * 0.5);
-                let limits = frame.local(center);
-                let length = (nose + tail) * 0.5;
-                // Test the slider axes as well as the car axes at oblique approaches.
-                point.y > -0.5
-                    && (limits.x - x).abs()
-                        < crate::track::SLIDER_HALF + w * cos.abs() + length * sin.abs()
-                    && limits.z.abs() < 0.85 + w * sin.abs() + length * cos.abs()
-                    && point.x.abs() < w + extent(cos, sin)
-                    && (point.z.clamp(-tail, nose) - point.z).abs() < extent(sin, cos)
+            match h.motion {
+                Motion::Pendulum => {
+                    let (x, y) = h.pose(self.elapsed);
+                    let point = self.facing().conjugate() * (road.point(x, y) - self.p);
+                    let near = point.clamp(vec3(-w, 0.35, -tail), vec3(w, 1.55, nose));
+                    point.distance_squared(near) < crate::track::BALL_RADIUS.powi(2)
+                }
+                Motion::Rotor { offset } => {
+                    let rot = self.facing();
+                    let center = self.p + rot * vec3(0., 0.95, (nose - tail) * 0.5);
+                    let half = vec3(w, 0.60, (nose + tail) * 0.5);
+                    h.blades(road, self.elapsed, offset)
+                        .iter()
+                        .any(|blade| boxes_overlap(Frame { p: center, rot }, half, *blade, BLADE))
+                }
             }
         });
         if let Some(at) = barrier.map(|b| b.0).or_else(|| moving.map(|h| h.at)) {
@@ -734,6 +734,21 @@ pub fn standings(cars: &[Car]) -> Vec<usize> {
         _ => cars[b].progress().total_cmp(&cars[a].progress()),
     });
     order
+}
+
+// Separating axes for a yawed chassis and a blade rotating in the road cross-section.
+fn boxes_overlap(a: Frame, ha: Vec3, b: Frame, hb: Vec3) -> bool {
+    let axes = [a.right(), a.up(), a.forward()];
+    let other = [b.right(), b.up(), b.forward()];
+    let delta = b.p - a.p;
+    let overlap = |axis: Vec3| {
+        let extent = |frame: Frame, h: Vec3| (frame.rot.conjugate() * axis).abs().dot(h);
+        delta.dot(axis).abs() <= extent(a, ha) + extent(b, hb)
+    };
+    axes.into_iter().chain(other).all(overlap)
+        && axes
+            .iter()
+            .all(|a| other.iter().all(|b| overlap(a.cross(*b))))
 }
 
 // Equal-mass rigid bodies in the local road plane. The centre of the

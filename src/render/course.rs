@@ -1,5 +1,5 @@
 use super::*;
-use crate::track::{Prop, BALL_RADIUS, PIVOT, SLIDER_HALF};
+use crate::track::{Motion, Prop, BALL_RADIUS, BLADE, HUB, PIVOT};
 use std::cell::RefCell;
 
 const SOLID: usize = 0;
@@ -178,7 +178,7 @@ impl Builder {
             let f = t.at(h.at);
             let (x, y) = h.pose(time);
             let p = f.point(x, y);
-            if h.pendulum {
+            if let Motion::Pendulum = h.motion {
                 let pivot = f.point(0., PIVOT);
                 let axis = (pivot - p).normalize();
                 let across = axis.cross(f.forward());
@@ -218,23 +218,34 @@ impl Builder {
                         );
                     }
                 }
-            } else {
-                self.box_at(p, f, vec3(SLIDER_HALF, 0.85, 0.85), 0x511235);
-                for side in [-1., 1.] {
-                    self.box_at(
-                        p + f.up() * side * 0.76,
-                        f,
-                        vec3(SLIDER_HALF, 0.085, 0.88),
-                        PK,
-                    );
-                    let edge = p + side * f.forward() * 0.86;
-                    for k in -4..=4 {
-                        let a = edge + f.right() * (k as f32 * 0.68 - 0.47) - f.up() * 0.57;
-                        self.beam(
-                            a,
-                            a + f.right() * 0.32,
-                            f.up() * 1.14 + f.right() * 0.56,
+            } else if let Motion::Rotor { offset } = h.motion {
+                for blade in h.blades(f, time, offset) {
+                    let at = |x, y, z| blade.point(x, y) + blade.forward() * z;
+                    self.box_at(blade.p, blade, BLADE, 0x153865);
+                    for side in [-1., 1.] {
+                        self.box_at(
+                            at(side * 0.89, 0., 0.),
+                            blade,
+                            vec3(0.11, BLADE.y, 0.52),
+                            CY,
+                        );
+                        self.box_at(
+                            at(0., -4.42, side * 0.52),
+                            blade,
+                            vec3(0.99, 0.68, 0.04),
                             GOLD,
+                        );
+                        self.box_at(
+                            at(0., -3.28, side * 0.52),
+                            blade,
+                            vec3(0.99, 0.15, 0.04),
+                            WHITE,
+                        );
+                        self.box_at(
+                            at(0., 0.85, side * 0.52),
+                            blade,
+                            vec3(0.25, 3.35, 0.04),
+                            0x48b9ff,
                         );
                     }
                 }
@@ -245,7 +256,7 @@ impl Builder {
     fn supports(&mut self, t: &Track) {
         for h in &t.hazards {
             let f = t.at(h.at);
-            if h.pendulum {
+            if let Motion::Pendulum = h.motion {
                 for side in [-1., 1.] {
                     let x = side * (t.width + 0.6);
                     self.box_at(f.point(x, 6.7), f, vec3(0.55, 7.8, 0.58), 0x342650);
@@ -255,15 +266,49 @@ impl Builder {
                 self.box_at(top, f, vec3(t.width + 1.2, 0.5, 0.6), 0x432647);
                 self.box_at(top, f, vec3(t.width, 0.09, 0.62), GOLD);
                 self.box_at(top, f, vec3(0.84, 0.88, 0.8), 0x692344);
-            } else {
-                for side in [-1., 1.] {
-                    let p = f.p + side * f.forward() * 0.86;
-                    self.beam(
-                        p - f.right() * t.width,
-                        p + f.right() * t.width,
-                        f.forward() * 0.14,
-                        PK,
-                    );
+            } else if let Motion::Rotor { offset } = h.motion {
+                let hub = f.point(offset, HUB);
+                let side = offset.signum();
+                let post = side * (t.width + 0.8);
+                let rear = f.forward() * 1.8;
+                self.box_at(
+                    f.point(post, HUB * 0.5) + rear,
+                    f,
+                    vec3(0.62, HUB * 0.5 + 0.6, 0.57),
+                    0x232250,
+                );
+                self.box_at(
+                    f.point(post, HUB * 0.5) + rear,
+                    f,
+                    vec3(0.14, HUB * 0.5, 0.59),
+                    CY,
+                );
+                self.box_at(
+                    f.point((post + offset) * 0.5, HUB) + rear,
+                    f,
+                    vec3((post - offset).abs() * 0.5, 0.6, 0.57),
+                    0x39386a,
+                );
+                let circle = |i: usize, r: f32, z: f32| {
+                    let (sin, cos) = (std::f32::consts::TAU * i as f32 / 16.).sin_cos();
+                    hub + (f.right() * sin + f.up() * cos) * r + f.forward() * z
+                };
+                for i in 0..16 {
+                    for (a, b, z, end, c) in [
+                        (1.68, 1.68, -0.72, 2.39, 0x242c50),
+                        (1.68, 1.39, -0.72, -1., CY),
+                        (1.39, 0.72, -1., -1., 0x17315c),
+                        (0.72, 0., -1., -1.1, GOLD),
+                    ] {
+                        self.quad(
+                            circle(i, a, z),
+                            circle(i + 1, a, z),
+                            circle(i + 1, b, end),
+                            circle(i, b, end),
+                            c,
+                            SOLID,
+                        );
+                    }
                 }
             }
             self.finish();

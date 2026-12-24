@@ -806,6 +806,31 @@ fn offset_rear_hits_separate_instead_of_steering_together() {
 fn moving_hazards_hit_at_the_rendered_position_and_leave_the_other_lane_open() {
     for t in TRACKS.iter() {
         for h in &t.hazards {
+            if let Motion::Rotor { offset } = h.motion {
+                let mut hits = 0;
+                for i in 1..=360 {
+                    let time = i as f32 * DT;
+                    let mut c = Car::new(0.);
+                    c.elapsed = time - DT;
+                    c.place(t, h.at, offset);
+                    c.step(t, Input::default());
+                    let ang = h.angle(time);
+                    if ang.abs() < 0.12 {
+                        assert!(c.exploded)
+                    }
+                    if ang.abs() > 0.5 {
+                        assert!(!c.exploded)
+                    }
+                    hits += usize::from(c.exploded);
+                    let mut pass = Car::new(0.);
+                    pass.elapsed = time - DT;
+                    pass.place(t, h.at, -offset);
+                    pass.step(t, Input::default());
+                    assert_eq!(pass.wait, 0.);
+                }
+                assert!(hits > 0 && hits < 360);
+                continue;
+            }
             for time in [0.2, 0.8, 1.6, 2.3] {
                 let (x, y) = h.pose(time);
                 let mut c = Car::new(0.);
@@ -814,7 +839,7 @@ fn moving_hazards_hit_at_the_rendered_position_and_leave_the_other_lane_open() {
                 c.step(t, Input::default());
                 assert_eq!(
                     c.exploded,
-                    !h.pendulum || y < 1.55 + crate::track::BALL_RADIUS,
+                    y < 1.55 + crate::track::BALL_RADIUS,
                     "{} {} {time}",
                     t.name,
                     h.at
@@ -824,14 +849,6 @@ fn moving_hazards_hit_at_the_rendered_position_and_leave_the_other_lane_open() {
                 pass.place(t, h.at, -x.signum() * 7.);
                 pass.step(t, Input::default());
                 assert_eq!(pass.wait, 0.);
-                if !h.pendulum {
-                    let mut jump = Car::new(0.);
-                    jump.place(t, h.at, x);
-                    jump.p += jump.road.up() * 2.;
-                    jump.air = true;
-                    jump.step(t, Input::default());
-                    assert!(!jump.exploded);
-                }
             }
         }
     }

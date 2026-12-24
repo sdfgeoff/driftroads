@@ -113,17 +113,28 @@ impl Render {
             );
         }
         let time = self.rig.clock;
-        for (at, offset) in t
-            .blocks
-            .iter()
-            .copied()
-            .chain(t.hazards.iter().map(|h| (h.at, h.pose(time).0)))
-        {
+        for (at, offset) in t.blocks.iter().copied().chain(
+            t.hazards
+                .iter()
+                .filter(|h| matches!(h.motion, crate::track::Motion::Pendulum))
+                .map(|h| (h.at, h.pose(time).0)),
+        ) {
             let f = t.at(at);
             let p = f.point(offset * half / t.width, 0.);
             let a = f.right() * half * 0.6;
             let up = f.up() * unit * 11.;
             self.quad(p - a, p + a, p + a + up, p - a + up, PK);
+        }
+        for h in &t.hazards {
+            if let crate::track::Motion::Rotor { offset } = h.motion {
+                let f = t.at(h.at);
+                let hub = f.point(offset * half / t.width, 10. * unit);
+                for blade in h.blades(f, time, offset) {
+                    let d = blade.right() * 1.6 * unit;
+                    let tip = hub - blade.up() * 9. * unit;
+                    self.quad(hub - d, hub + d, tip + d, tip - d, CY);
+                }
+            }
         }
         for &(start, end) in &t.gaps {
             for s in [start, end] {
