@@ -535,7 +535,7 @@ impl Render {
         g.uniform_2_f32(
             shader.loc("signals"),
             c.braking as i32 as f32,
-            (c.boost > 0.) as i32 as f32,
+            (c.boosting()) as i32 as f32,
         );
         g.bind_vertex_array(Some(model.vao));
         for b in &model.batches {

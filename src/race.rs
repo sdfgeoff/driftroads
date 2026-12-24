@@ -135,8 +135,8 @@ pub struct Car {
     tumble: Vec3,
     pub wait: f32,
     pub exploded: bool,
-    pub boost: f32,
-    pub strip_boost: bool,
+    pub overdrive: f32,
+    pub strip_boost: f32,
     last_strip: Option<usize>,
     pub charge: f32,
     pub flap: f32,
@@ -179,11 +179,17 @@ impl Car {
     pub fn height(&self) -> f32 {
         self.road.local(self.p).y
     }
+    pub fn boosting(&self) -> bool {
+        self.overdrive > 0. || self.strip_boost > 0.
+    }
+    pub fn stacked(&self) -> bool {
+        self.overdrive > 0. && self.strip_boost > 0.
+    }
     pub fn boost_kick(&self) -> Vec3 {
-        if self.boost <= 0. {
+        if !self.boosting() {
             return Vec3::ZERO;
         }
-        let t = self.chassis.duration - self.boost;
+        let t = self.chassis.duration - self.overdrive.max(self.strip_boost);
         let envelope = (-7.5 * t).exp();
         vec3(
             (t * 104.).sin() * 0.104,
@@ -207,7 +213,7 @@ impl Car {
             0.
         } else if self.air {
             0.22
-        } else if self.boost > 0. {
+        } else if self.boosting() {
             1.
         } else if k.gas {
             0.84
@@ -226,7 +232,7 @@ impl Car {
             rotation: self.rotation(),
             power,
             slip: self.slip,
-            boost: self.boost > 0.,
+            boost: self.boosting(),
             flap: self.flap,
         });
         self.trail.truncate(164);
@@ -282,7 +288,8 @@ impl Car {
         self.yaw *= 1. - DT * 6.;
         self.camera_yaw *= 1. - DT * 5.;
         self.impact = (self.impact - DT).max(0.);
-        self.boost = (self.boost - DT).clamp(0., (0.32 - self.runout.time).max(0.));
+        self.overdrive = (self.overdrive - DT).clamp(0., (0.32 - self.runout.time).max(0.));
+        self.strip_boost = (self.strip_boost - DT).clamp(0., (0.32 - self.runout.time).max(0.));
         self.braking = !self.air && self.runout.time > 0.32;
         self.flap += (self.braking as u8 as f32 - self.flap) * DT * 10.;
         self.emit(Input {
@@ -365,7 +372,7 @@ impl Car {
                 && !weaving
                 && corner < 0.14
                 && bend(58.) < 0.14
-                && self.boost == 0.
+                && self.overdrive == 0.
                 && self.charge >= 1.
                 && !self.air
                 && angle.abs() < 0.14
@@ -463,11 +470,13 @@ impl Car {
             return;
         }
         self.impact = (self.impact - DT).max(0.);
-        self.boost = (self.boost - DT).max(0.);
+        self.overdrive = (self.overdrive - DT).max(0.);
+        self.strip_boost = (self.strip_boost - DT).max(0.);
         self.braking = k.brake && !self.air;
         self.flap += (if self.braking { 1. } else { 0. } - self.flap) * DT * 13.;
         if self.braking {
-            self.boost = 0.;
+            self.overdrive = 0.;
+            self.strip_boost = 0.;
         }
         // Latch entry even when braking or airborne. Landing or releasing
         // the brake halfway along a strip must not trigger a second burst.
@@ -480,8 +489,7 @@ impl Car {
             if self.last_strip != Some(index) {
                 self.last_strip = Some(index);
                 if !self.air && !k.brake && self.v.dot(self.road.forward()) > 0. {
-                    self.boost = self.chassis.duration;
-                    self.strip_boost = true;
+                    self.strip_boost = self.chassis.duration;
                 }
             }
         }
@@ -489,15 +497,14 @@ impl Car {
             && !self.boost_held
             && !k.brake
             && !self.air
-            && self.boost == 0.
+            && self.overdrive == 0.
             && self.charge >= 1.
         {
-            self.strip_boost = false;
             self.charge -= 1.;
-            self.boost = self.chassis.duration;
+            self.overdrive = self.chassis.duration;
         }
         self.boost_held = k.overdrive;
-        if !self.air && self.boost == 0. && self.v.dot(self.road.forward()) > 35. {
+        if !self.air && !self.boosting() && self.v.dot(self.road.forward()) > 35. {
             let aligned = self.v.normalize().dot(self.road.forward()) > 0.984;
             let turning = self.road.forward().dot(t.at(self.distance + 12.).forward()) < 0.9998;
             self.charge = (self.charge + DT * if aligned && turning { 0.63 } else { 0.16 }).min(4.);
@@ -523,8 +530,8 @@ impl Car {
             self.grip = (self.grip + DT * 4.).min(1.);
             let speed = if k.brake {
                 24.
-            } else if self.boost > 0. {
-                self.chassis.boost_speed()
+            } else if self.boosting() {
+                self.chassis.boost_speed() * if self.stacked() { 1.2 } else { 1. }
             } else if k.gas {
                 self.chassis.throttle_speed
             } else {
@@ -537,7 +544,7 @@ impl Car {
             let next = magnitude
                 + (speed - magnitude).clamp(
                     if k.brake { -84. } else { -46. } * DT,
-                    if self.boost > 0. {
+                    if self.boosting() {
                         102.
                     } else {
                         self.chassis.acceleration
@@ -663,7 +670,8 @@ impl Car {
         self.reset = reset;
         self.falls += 1;
         self.air = true;
-        self.boost = 0.;
+        self.overdrive = 0.;
+        self.strip_boost = 0.;
     }
 }
 pub fn results_ready(cars: &[Car]) -> bool {

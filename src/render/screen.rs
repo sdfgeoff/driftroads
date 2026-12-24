@@ -86,25 +86,34 @@ impl Render {
                         &format!("{} / {}", rank, cars.len()),
                         WHITE,
                     );
-                    if !game.paused && c.boost > 0. && c.finish.is_none() {
+                    if !game.paused && c.boosting() && c.finish.is_none() {
                         self.center(
                             width * 0.5,
                             87.,
                             2.5,
-                            if c.strip_boost {
+                            if c.stacked() {
+                                "STRIP + OVERDRIVE"
+                            } else if c.strip_boost > 0. {
                                 "STRIP BOOST"
                             } else {
                                 "OVERDRIVE"
                             },
                             GOLD,
                         );
-                        self.rect(
-                            width * 0.5 - 80.,
-                            116.,
-                            160. * (c.boost / c.chassis.duration),
-                            3.,
-                            0xffc145,
-                        );
+                        for (remaining, y, color) in [
+                            (c.strip_boost, 116., GOLD),
+                            (c.overdrive, if c.stacked() { 122. } else { 116. }, 0x54efff),
+                        ] {
+                            if remaining > 0. {
+                                self.rect(
+                                    width * 0.5 - 80.,
+                                    y,
+                                    160. * remaining / c.chassis.duration,
+                                    3.,
+                                    color,
+                                );
+                            }
+                        }
                     }
                 }
                 if game.paused {

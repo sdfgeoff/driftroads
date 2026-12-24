@@ -107,7 +107,7 @@ fn late_launch_never_triggers_overdrive() {
                 },
             );
         }
-        assert_eq!(c.boost, 0.);
+        assert!(!c.boosting());
         assert_eq!(c.charge, 4.);
         assert_eq!(c.wait > 0., !success);
     }
@@ -188,7 +188,7 @@ fn boost_requires_a_fresh_press_and_cannot_be_spent_in_flight() {
     for _ in 0..32 {
         car.step(&TRACKS[0], press);
     }
-    assert_eq!(car.boost, 0.);
+    assert_eq!(car.overdrive, 0.);
     assert!((3.0..3.1).contains(&car.charge));
     car.step(
         &TRACKS[0],
@@ -213,12 +213,12 @@ fn empty_cells_and_brakes_limit_boost() {
     };
     c.charge = 0.;
     c.step(&TRACKS[0], key);
-    assert_eq!(c.boost, 0.);
+    assert!(!c.boosting());
     c.charge = 1.;
     c.step(&TRACKS[0], Input::default());
     c.step(&TRACKS[0], key);
     assert_eq!(c.charge, 0.);
-    assert!(c.boost > 0.);
+    assert!(c.overdrive > 0.);
     c.step(
         &TRACKS[0],
         Input {
@@ -226,7 +226,7 @@ fn empty_cells_and_brakes_limit_boost() {
             ..Default::default()
         },
     );
-    assert!(c.flap > 0. && c.boost == 0.);
+    assert!(c.flap > 0. && c.overdrive == 0.);
 }
 
 #[test]
@@ -481,7 +481,7 @@ fn selected_chassis_controls_speed_and_overdrive_through_respawn() {
                 ..gas
             },
         );
-        assert_eq!(c.boost, chassis.duration);
+        assert_eq!(c.overdrive, chassis.duration);
         for _ in 0..40 {
             c.step(t, gas);
         }
@@ -491,7 +491,7 @@ fn selected_chassis_controls_speed_and_overdrive_through_respawn() {
             c.step(t, Input { brake: true, ..gas });
         }
         assert!((c.speed() / 3.6 - 24.).abs() < 0.01);
-        assert_eq!(c.boost, 0.);
+        assert!(!c.boosting());
         c.fall(10., 0.);
         for _ in 0..200 {
             c.step(t, Input::default());
@@ -510,7 +510,7 @@ fn tight_courses_reward_lifting_off() {
         for _ in 0..6000 {
             let mut k = c.ai(t);
             k.gas = true;
-            k.overdrive = c.boost == 0.;
+            k.overdrive = c.overdrive == 0.;
             k.brake = false;
             c.step(t, k);
             if c.distance >= t.end() || c.wait > 0. {
@@ -568,7 +568,7 @@ fn can_launch_after_the_centre_passes_the_lip() {
         );
         assert_eq!(c.wait, 0.);
     }
-    assert!(c.distance > end && !c.air && c.boost == 0.);
+    assert!(c.distance > end && !c.air && c.overdrive == 0.);
 }
 
 #[test]
@@ -885,11 +885,11 @@ fn strips_give_each_driver_a_free_chassis_boost_once() {
                 car.v = car.road.forward() * 60.;
                 car.charge = 0.;
                 car.step(t, Input::default());
-                assert_eq!(car.boost, chassis.duration);
-                assert!(car.strip_boost && car.speed() > 216.);
+                assert_eq!(car.strip_boost, chassis.duration);
+                assert!(car.overdrive == 0. && car.speed() > 216.);
                 assert!(car.trail.front().unwrap().boost);
                 car.step(t, Input::default());
-                assert_eq!(car.boost, chassis.duration - DT);
+                assert_eq!(car.strip_boost, chassis.duration - DT);
                 assert_eq!(car.charge, 0.);
             }
         }
@@ -923,52 +923,90 @@ fn strip_entry_respects_braking_air_and_lane() {
                     ..Default::default()
                 },
             );
-            assert_eq!(c.boost, 0.);
+            assert!(!c.boosting());
         }
         assert!(c.distance > pad.at + crate::track::BoostStrip::LENGTH);
     }
 }
 
 #[test]
-fn strip_refreshes_overdrive_without_spending_or_stacking() {
+fn strip_and_overdrive_stack_in_either_order_or_together() {
+    let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
+    let pad = &t.strips[0];
+    for delay in [-12, 0, 12] {
+        let mut c = Car::new(0.);
+        c.place(t, pad.at, pad.offset);
+        c.v = c.road.forward() * FASTBACK.boost_speed();
+        if delay < 0 {
+            c.overdrive = FASTBACK.duration + delay as f32 * DT;
+            c.charge -= 1.;
+        }
+        for i in 0..42 {
+            c.step(
+                t,
+                Input {
+                    overdrive: i >= delay,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(c.stacked());
+        assert_eq!(c.charge, 3.);
+        assert!((c.v.length() - FASTBACK.boost_speed() * 1.2).abs() < 0.1);
+        if delay == 0 {
+            c.step(
+                t,
+                Input {
+                    brake: true,
+                    ..Default::default()
+                },
+            );
+            assert!(!c.boosting());
+        } else {
+            let mut remaining = c.overdrive.min(c.strip_boost);
+            while remaining > 0. {
+                c.step(
+                    t,
+                    Input {
+                        overdrive: true,
+                        ..Default::default()
+                    },
+                );
+                remaining -= DT;
+            }
+            assert_eq!(c.overdrive > 0., delay > 0);
+            assert_eq!(c.strip_boost > 0., delay < 0);
+            assert!(c.v.length() > FASTBACK.boost_speed());
+            assert_eq!(c.charge, 3.);
+        }
+    }
+}
+
+#[test]
+fn shared_strip_only_stacks_for_the_driver_using_overdrive() {
     let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
     let pad = &t.strips[0];
     let mut cars = crate::grid(2, [0; 4]);
     for (i, c) in cars.iter_mut().enumerate() {
-        c.place(t, pad.at - i as f32 * 9., pad.offset);
+        c.place(t, pad.at - 3. - i as f32 * 9., pad.offset);
         c.v = c.road.forward() * FASTBACK.boost_speed();
-        if i == 0 {
-            c.boost = 0.25;
-        }
     }
-    for i in 0..18 {
+    for _ in 0..36 {
         tick(
             &mut cars,
             t,
             [
                 Input {
-                    overdrive: i == 0,
+                    overdrive: true,
                     ..Default::default()
                 },
                 Input::default(),
             ],
         );
-        if i == 0 {
-            assert_eq!(cars[0].boost, FASTBACK.duration);
-        }
     }
-    for c in &cars {
-        assert!(c.boost > 0. && c.strip_boost);
-        assert_eq!(c.charge, 4.);
-        assert!(c.v.length() <= FASTBACK.boost_speed() + 0.001);
-    }
-    cars[0].step(
-        t,
-        Input {
-            brake: true,
-            ..Default::default()
-        },
-    );
-    cars[0].step(t, Input::default());
-    assert_eq!(cars[0].boost, 0.);
+    assert!(cars[0].stacked());
+    assert_eq!(cars[0].charge, 3.);
+    assert!(cars[1].strip_boost > 0. && !cars[1].stacked());
+    assert_eq!(cars[1].charge, 4.);
+    assert!((cars[0].speed() / cars[1].speed() - 1.2).abs() < 0.001);
 }

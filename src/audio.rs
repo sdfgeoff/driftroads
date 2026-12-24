@@ -33,7 +33,7 @@ impl Voice {
             if c.exploded && !self.exploded {
                 self.blast = 1.;
             }
-            if c.air && !self.air || c.boost > 0. && !self.boost {
+            if c.air && !self.air || c.boosting() && !self.boost {
                 self.burst = 1.;
             }
             if self.air && !c.air || c.impact > 0. && !self.hit {
@@ -46,7 +46,7 @@ impl Voice {
         self.exploded = c.exploded;
         self.air = c.air;
         self.hit = c.impact > 0.;
-        self.boost = c.boost > 0.;
+        self.boost = c.boosting();
     }
     fn sample(&mut self) -> f32 {
         self.hz += (self.target - self.hz) * 0.0006;
