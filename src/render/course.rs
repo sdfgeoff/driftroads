@@ -1,5 +1,5 @@
 use super::*;
-use crate::track::{Motion, Prop, BALL_RADIUS, BLADE, HUB, PIVOT};
+use crate::track::{BoostStrip, Motion, Prop, BALL_RADIUS, BLADE, HUB, PIVOT};
 use std::cell::RefCell;
 
 const SOLID: usize = 0;
@@ -449,6 +449,29 @@ impl Builder {
                 }
                 if finish {
                     self.beam(a.point(-w, 7.), a.point(w, 7.), a.up(), WHITE);
+                }
+            }
+            self.finish();
+        }
+        // Two UV units separate strip coordinates from the ordinary road flag.
+        for strip in &t.strips {
+            for i in 0..BoostStrip::LENGTH as usize {
+                let a = t.at(strip.at + i as f32);
+                let b = t.at(strip.at + i as f32 + 1.);
+                let left = strip.offset - BoostStrip::HALF_WIDTH;
+                let right = strip.offset + BoostStrip::HALF_WIDTH;
+                self.quad(
+                    a.point(left, 0.045),
+                    a.point(right, 0.045),
+                    b.point(right, 0.045),
+                    b.point(left, 0.045),
+                    GOLD,
+                    TRIM,
+                );
+                let start = self.vertices.len() - 32;
+                for (v, j) in self.vertices[start..].chunks_exact_mut(8).zip(0..4) {
+                    v[6] = if j == 1 || j == 2 { 3. } else { 2. };
+                    v[7] = (i + j / 2) as f32 / BoostStrip::LENGTH;
                 }
             }
             self.finish();

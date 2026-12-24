@@ -38,6 +38,11 @@ enum Asset {
     },
     Gap(f32),
     Barrier(f32),
+    BoostStrip {
+        offset: f32,
+        #[serde(default)]
+        ahead: f32,
+    },
     Pendulum {
         period: f32,
         phase: f32,
@@ -163,12 +168,26 @@ impl Hazard {
     }
 }
 
+pub struct BoostStrip {
+    pub at: f32,
+    pub offset: f32,
+}
+impl BoostStrip {
+    pub const HALF_WIDTH: f32 = 3.;
+    pub const LENGTH: f32 = 20.;
+    pub fn contains(&self, s: f32, x: f32) -> bool {
+        (self.at..self.at + Self::LENGTH).contains(&s)
+            && (self.offset - x).abs() <= Self::HALF_WIDTH
+    }
+}
+
 pub struct Track {
     pub sky: &'static Sky,
     pub name: String,
     pub width: f32,
     pub gaps: Vec<(f32, f32)>,
     pub hazards: Vec<Hazard>,
+    pub strips: Vec<BoostStrip>,
     pub blocks: Vec<(f32, f32)>,
     pub towers: Vec<Vec3>,
     pub road: Vec<RoadSpan>,
@@ -193,6 +212,7 @@ impl Track {
             width: course.width,
             gaps: vec![],
             hazards: vec![],
+            strips: vec![],
             blocks: vec![],
             towers: vec![],
             road: vec![],
@@ -215,6 +235,13 @@ impl Track {
                         } else {
                             Motion::Pendulum
                         },
+                    });
+                }
+                Asset::BoostStrip { offset, ahead } => {
+                    assert!(ahead >= 0. && offset.abs() + BoostStrip::HALF_WIDTH <= t.width - 1.);
+                    t.strips.push(BoostStrip {
+                        at: s + ahead,
+                        offset,
                     });
                 }
                 Asset::Barrier(x) => t.blocks.push((s, x)),
@@ -328,6 +355,15 @@ impl Track {
             }
         }
         assert!(t.end() > 0.);
+        t.strips.sort_by(|a, b| a.at.total_cmp(&b.at));
+        for strip in &t.strips {
+            let end = strip.at + BoostStrip::LENGTH;
+            assert!(
+                end <= t.end() && t.gaps.iter().all(|&(a, b)| end <= a || strip.at >= b),
+                "Boost strip off road on {}",
+                t.name
+            );
+        }
         t.blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert!(t
             .blocks

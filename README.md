@@ -26,6 +26,8 @@ Cars automatically accelerate to cruising speed. Read the road edges to judge th
 
 ## Courses
 
+Gold chevrons on Volt Switch, Orbital, Vertigo and Breaker give a free burst of your car’s overdrive. Drive through the strip on the ground. It refreshes an active burst without raising the speed cap. Braking cancels the boost. Every driver can use the same strip.
+
 The twelve courses in [tracks.json](assets/tracks.json) combine 3D Bézier curves, turns, loops, straights, gaps, obstacles and scenery. [Track authoring](assets/TRACKS.md) explains how to connect them. Air Mail chains jumps across short platforms. Orbital introduces a full vertical loop. Vertigo combines an overpass, six jumps, a loop and a banked climbing spiral. Swing Shift has seven swinging wrecking balls. Crossflow has nine three-bladed rotors. Steer away from the hub or slip underneath between blade passes. Breaker combines both with a loop and a climbing hairpin. The hover system holds the car to the road even at low speed. Jumping releases it and gravity acts toward the launch plane until landing.
 
 ## Speed and jump timing

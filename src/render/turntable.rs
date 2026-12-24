@@ -112,6 +112,16 @@ impl Render {
                 0x144870,
             );
         }
+        for strip in &t.strips {
+            let p = |s, x| {
+                t.at(strip.at + s)
+                    .point(strip.offset * half / t.width + x, unit * 0.7)
+            };
+            for side in [-1., 1.] {
+                let x = side * 3. * unit;
+                self.quad(p(0., x), p(5., 0.), p(15., 0.), p(10., x), GOLD);
+            }
+        }
         let time = self.rig.clock;
         for (at, offset) in t.blocks.iter().copied().chain(
             t.hazards

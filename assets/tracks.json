@@ -24,6 +24,7 @@
     "name": "VOLT SWITCH", "sky": "polar", "width": 10,
     "assets": [
       {"Scenery": "Skyline"},
+      {"BoostStrip": {"offset": -4, "ahead": 52}},
       {"Straight": 90},
       {"Scenery": "Portal"},
       {"Straight": 35},
@@ -46,6 +47,7 @@
       {"Gap": 23},
       {"Straight": 58},
       {"Turn": {"degrees": -90, "radius": 64, "rise": 0, "bank": 16}},
+      {"BoostStrip": {"offset": 4, "ahead": 12}},
       {"Straight": 100}
     ]
   },
@@ -208,12 +210,15 @@
     "name": "ORBITAL", "sky": "polar", "width": 12,
     "assets": [
       {"Scenery": "Skyline"},
+      {"BoostStrip": {"offset": -4, "ahead": 60}},
+      {"BoostStrip": {"offset": 4, "ahead": 60}},
       {"Straight": 110},
       {"Scenery": "Halo"},
       {"Straight": 105},
       {"Place": {"prop": "Beacon", "offset": [-15, -1, 0], "roll": 12}},
       {"Place": {"prop": "Beacon", "offset": [15, -1, 0], "roll": -12}},
       {"Loop": {"radius": 49, "shift": 42}},
+      {"BoostStrip": {"offset": 4, "ahead": 20}},
       {"Straight": 85},
       {"Scenery": "Halo"},
       {"Straight": 38},
@@ -226,6 +231,7 @@
       {"Gap": 20},
       {"Straight": 82},
       {"Bezier": {"control": [0, 0, 60], "handle": [-26, -26, 120], "end": [-26, -26, 180]}},
+      {"BoostStrip": {"offset": -4, "ahead": 16}},
       {"Straight": 120}
     ]
   },
@@ -242,6 +248,7 @@
       {"Straight": 48},
       {"Slalom": {"offset": -4, "count": 5, "spacing": 74, "ahead": 41}},
       {"Turn": {"degrees": 270, "radius": 82, "rise": 34, "bank": 32}},
+      {"BoostStrip": {"offset": -4, "ahead": 26}},
       {"Straight": 95},
       {"Scenery": "Halo"},
       {"Straight": 58},
@@ -268,6 +275,7 @@
       {"Gap": 33},
       {"Straight": 46},
       {"Turn": {"degrees": 70, "radius": 85, "rise": -28, "bank": 18}},
+      {"BoostStrip": {"offset": 4, "ahead": 15}},
       {"Straight": 112}
     ]
   },
@@ -337,6 +345,7 @@
       {"Pendulum": {"period": 2.7, "phase": 0.5}},
       {"Straight": 95},
       {"Rotor": {"offset": 4, "period": 2, "phase": 0}},
+      {"BoostStrip": {"offset": -4, "ahead": 15}},
       {"Straight": 85},
       {"Loop": {"radius": 48, "shift": 34}},
       {"Straight": 95},
@@ -355,6 +364,7 @@
       {"Pendulum": {"period": 2.6, "phase": 0.2}},
       {"Straight": 86},
       {"Rotor": {"offset": -4, "period": 2, "phase": 0.5}},
+      {"BoostStrip": {"offset": 4, "ahead": 15}},
       {"Straight": 115}
     ]
   }

@@ -87,7 +87,17 @@ impl Render {
                         WHITE,
                     );
                     if !game.paused && c.boost > 0. && c.finish.is_none() {
-                        self.text(width * 0.5 - 82., 87., 2.5, "OVERDRIVE", 0xffc145);
+                        self.center(
+                            width * 0.5,
+                            87.,
+                            2.5,
+                            if c.strip_boost {
+                                "STRIP BOOST"
+                            } else {
+                                "OVERDRIVE"
+                            },
+                            GOLD,
+                        );
                         self.rect(
                             width * 0.5 - 80.,
                             116.,

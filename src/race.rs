@@ -136,6 +136,8 @@ pub struct Car {
     pub wait: f32,
     pub exploded: bool,
     pub boost: f32,
+    pub strip_boost: bool,
+    last_strip: Option<usize>,
     pub charge: f32,
     pub flap: f32,
     pub braking: bool,
@@ -302,6 +304,12 @@ impl Car {
         let s = self.distance;
         let speed = self.v.dot(self.road.forward());
         let look = 7. + speed.max(0.) * 0.20;
+        // Take a nearby strip on our side, but give obstacle avoidance priority.
+        let strip = t
+            .strips
+            .iter()
+            .find(|pad| (0. ..58.).contains(&(pad.at - s)) && (pad.offset - lane).abs() < 3.);
+        let lane = strip.map_or(lane, |pad| pad.offset);
         // Set up a pass on the open side before committing to a bend.
         let lane = if let Some(&(_, x)) = t
             .blocks
@@ -353,7 +361,8 @@ impl Car {
                     .iter()
                     .any(|&(a, x)| x.abs() < 3. && (0.0..21.).contains(&(a - s))),
             gas: !weaving && corner < 0.18,
-            overdrive: !weaving
+            overdrive: strip.is_none()
+                && !weaving
                 && corner < 0.14
                 && bend(58.) < 0.14
                 && self.boost == 0.
@@ -460,6 +469,22 @@ impl Car {
         if self.braking {
             self.boost = 0.;
         }
+        // Latch entry even when braking or airborne. Landing or releasing
+        // the brake halfway along a strip must not trigger a second burst.
+        let x = self.road.local(self.p).x;
+        if let Some(index) = t
+            .strips
+            .iter()
+            .position(|pad| pad.contains(self.distance, x))
+        {
+            if self.last_strip != Some(index) {
+                self.last_strip = Some(index);
+                if !self.air && !k.brake && self.v.dot(self.road.forward()) > 0. {
+                    self.boost = self.chassis.duration;
+                    self.strip_boost = true;
+                }
+            }
+        }
         if k.overdrive
             && !self.boost_held
             && !k.brake
@@ -467,6 +492,7 @@ impl Car {
             && self.boost == 0.
             && self.charge >= 1.
         {
+            self.strip_boost = false;
             self.charge -= 1.;
             self.boost = self.chassis.duration;
         }

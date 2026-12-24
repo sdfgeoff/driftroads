@@ -873,3 +873,102 @@ fn glancing_contact_conserves_linear_momentum_and_dissipates_energy() {
         assert!(energy(&a) + energy(&b) < before);
     }
 }
+
+#[test]
+fn strips_give_each_driver_a_free_chassis_boost_once() {
+    for t in TRACKS.iter() {
+        for strip in &t.strips {
+            for chassis in &CHASSIS {
+                let mut car = Car::new(0.);
+                car.chassis = chassis;
+                car.place(t, strip.at, strip.offset);
+                car.v = car.road.forward() * 60.;
+                car.charge = 0.;
+                car.step(t, Input::default());
+                assert_eq!(car.boost, chassis.duration);
+                assert!(car.strip_boost && car.speed() > 216.);
+                assert!(car.trail.front().unwrap().boost);
+                car.step(t, Input::default());
+                assert_eq!(car.boost, chassis.duration - DT);
+                assert_eq!(car.charge, 0.);
+            }
+        }
+    }
+}
+
+#[test]
+fn strip_entry_respects_braking_air_and_lane() {
+    let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
+    let pad = &t.strips[0];
+    for (lane, jump, brake) in [
+        (0., false, false),
+        (pad.offset, true, false),
+        (pad.offset, false, true),
+    ] {
+        let mut c = Car::new(0.);
+        c.place(t, pad.at - 2., lane);
+        c.v = c.road.forward() * 60.;
+        c.step(
+            t,
+            Input {
+                jump,
+                ..Default::default()
+            },
+        );
+        for i in 0..65 {
+            c.step(
+                t,
+                Input {
+                    brake: brake && i < 8,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(c.boost, 0.);
+        }
+        assert!(c.distance > pad.at + crate::track::BoostStrip::LENGTH);
+    }
+}
+
+#[test]
+fn strip_refreshes_overdrive_without_spending_or_stacking() {
+    let t = TRACKS.iter().find(|t| t.name == "ORBITAL").unwrap();
+    let pad = &t.strips[0];
+    let mut cars = crate::grid(2, [0; 4]);
+    for (i, c) in cars.iter_mut().enumerate() {
+        c.place(t, pad.at - i as f32 * 9., pad.offset);
+        c.v = c.road.forward() * FASTBACK.boost_speed();
+        if i == 0 {
+            c.boost = 0.25;
+        }
+    }
+    for i in 0..18 {
+        tick(
+            &mut cars,
+            t,
+            [
+                Input {
+                    overdrive: i == 0,
+                    ..Default::default()
+                },
+                Input::default(),
+            ],
+        );
+        if i == 0 {
+            assert_eq!(cars[0].boost, FASTBACK.duration);
+        }
+    }
+    for c in &cars {
+        assert!(c.boost > 0. && c.strip_boost);
+        assert_eq!(c.charge, 4.);
+        assert!(c.v.length() <= FASTBACK.boost_speed() + 0.001);
+    }
+    cars[0].step(
+        t,
+        Input {
+            brake: true,
+            ..Default::default()
+        },
+    );
+    cars[0].step(t, Input::default());
+    assert_eq!(cars[0].boost, 0.);
+}
