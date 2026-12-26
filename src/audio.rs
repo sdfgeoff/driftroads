@@ -29,7 +29,6 @@ struct Voice {
     gain: Smooth,
     shaft: f32,
     turbine: f32,
-    jump_phase: f32,
     strip_phase: f32,
     noise: u32,
     low: f32,
@@ -122,10 +121,15 @@ impl Voice {
         let road = deck * speed * (0.59 * self.low + 0.13 * rumble);
         let wind = speed * speed * (0.21 * self.air_noise + 0.38 * self.low);
 
-        self.jump_phase = (self.jump_phase + dt * (700. - 560. * self.jump)).fract();
+        // The pads push against the deck briefly. Let the pressure fall
+        // away faster than the wash of air, using the existing noise bands.
+        let pressure = self.jump * self.jump;
+        let attack = (1. - self.jump) * 24.;
+        let lift = attack.min(1.)
+            * (pressure * (1.32 * self.low + 0.19 * rumble)
+                + self.jump * (0.12 + 0.15 * speed) * hiss);
         self.strip_phase = (self.strip_phase + dt * (350. + 1000. * self.surge)).fract();
-        let pulse = self.jump * (0.12 * (TAU * self.jump_phase).sin() + 0.38 * hiss)
-            + self.surge * (0.078 * (TAU * self.strip_phase).sin() + 0.2 * rumble);
+        let strip = self.surge * (0.078 * (TAU * self.strip_phase).sin() + 0.2 * rumble);
         let impact = self.thud * (0.44 * rumble + 0.24 * (self.thud * 65.).sin());
         // A sharp transient, a falling pressure pulse and a longer noisy tail.
         let mut blast = 0.;
@@ -138,7 +142,7 @@ impl Voice {
         }
         self.crack *= 1. - dt * 39.;
         self.debris *= 1. - dt * 3.7;
-        self.jump *= 1. - dt * 6.;
+        self.jump *= 1. - dt * 9.;
         self.surge *= 1. - dt * 9.;
         self.thud *= 1. - dt * 19.;
         self.blast *= 1. - dt * 5.2;
@@ -156,7 +160,7 @@ impl Voice {
             }
         }
         (
-            gain * (motor + drive + jet + road + pulse + impact) + blast,
+            gain * (motor + drive + jet + road + lift + strip + impact) + blast,
             gain * wind,
         )
     }

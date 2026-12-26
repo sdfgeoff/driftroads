@@ -51,7 +51,7 @@ The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base co
 
 1. Choose Inspect on any car selection panel. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. Each racer independently switches camera and headlights. Engine and effect sounds are mixed in stereo by viewport position. M mutes the entire mix.
-3. Motor pitch tracks speed. A second layer uses forward acceleration plus an estimate of the effort needed to maintain speed. Wind builds through stacked boost. Overdrive adds a sustained turbine sound, strips add a descending chirp and takeoff has its own rising pulse.
+3. Motor pitch tracks speed. A second layer uses forward acceleration plus an estimate of the effort needed to maintain speed. Wind builds through stacked boost. Overdrive adds a sustained turbine sound, strips add a descending chirp and takeoff adds a short low thump and a rush of air that grows with speed.
 4. Deck rumble fades on takeoff. The mixer delays and filters each car’s exterior sound for a single reflection off the road, approximated as a plane midway between car and listener. The bounce disappears when its contact point is in a gap or beyond the road edge. This does not simulate building echoes or obstruction by scenery.
 3. The [artist notes](art/README.md) link all five Blender masters and describe the export process. For a still, try `cargo run --release -- --match-rear --car=Crossfire`.
 
