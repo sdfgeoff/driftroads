@@ -21,7 +21,7 @@ pub struct Capture {
     mode: Mode,
     frame: u32,
     result_frames: u32,
-    recording: Option<(File, audio::Motor)>,
+    recording: Option<(File, File, audio::Motor)>,
     pixels: Vec<u8>,
 }
 fn course(name: &str) -> usize {
@@ -60,6 +60,7 @@ impl Capture {
         let recording = if matches!(mode, Mode::Reel | Mode::Finish | Mode::Ram | Mode::Race(_)) {
             Some((
                 File::create("target/motor.f32").map_err(|e| e.to_string())?,
+                File::create("target/stereo.f32").map_err(|e| e.to_string())?,
                 audio::Motor::offline(),
             ))
         } else {
@@ -323,10 +324,22 @@ impl Capture {
                 .lock()
                 .write_all(buf)
                 .map_err(|e| e.to_string())?;
-            if let Some((audio, synth)) = self.recording.as_mut() {
+            if let Some((audio, stereo, synth)) = self.recording.as_mut() {
                 let mut samples = [0f32; 1600];
-                synth.update(&game.cars[..game.players], !game.finished);
-                synth.mono(&mut samples);
+                synth.update(
+                    &game.cars,
+                    game.players,
+                    &TRACKS[game.level],
+                    !game.finished,
+                );
+                let mut frames = [[0f32; 2]; 1600];
+                for (mono, frame) in samples.iter_mut().zip(&mut frames) {
+                    *frame = synth.mix();
+                    *mono = (frame[0] + frame[1]) * 0.5;
+                }
+                stereo
+                    .write_all(bytemuck::cast_slice(&frames))
+                    .map_err(|e| e.to_string())?;
                 audio
                     .write_all(bytemuck::cast_slice(&samples))
                     .map_err(|e| e.to_string())?;

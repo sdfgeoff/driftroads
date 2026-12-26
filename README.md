@@ -35,7 +35,7 @@ The twelve courses in [tracks.json](assets/tracks.json) combine 3D Bézier curve
 1. Tap to make small steering corrections. Hold to reach full steering lock. Cars cruise at 216 km/h. Hold throttle to reach the speed shown in the picker. Grip determines how quickly momentum follows the nose. Tap overdrive on the road to spend one of four charges. The multiplier applies to throttle speed and the duration is in seconds. Release and tap again after the burst ends. Braking cancels the burst and slows the car to 86 km/h.
 2. You can jump until the tail clears the takeoff edge, and the nose can catch the far lip. At cruising speed you travel about 48 metres in the air. Landing never triggers overdrive.
 3. The 120 Hz solver uses equal masses, curved bumpers and straight flanks. A square bumper hit transfers speed. An offset bumper hit can push the two cars apart. Side contact applies torque according to the contact point and closing speed. To try a PIT manoeuvre, overlap the rival’s rear quarter, steer into it briefly, then tap the brake to disengage. Both cars can rotate. Countersteer to catch a slide.
-4. M toggles sound. The engine and effects follow player 1. Audio is optional if no device is available.
+4. M toggles sound. In solo play the rival is audible within 40 metres. Audio is optional if no device is available.
 
 ## Instruments and trails
 
@@ -51,6 +51,8 @@ The renderer loads the embedded [Fastback GLB](assets/fastback.glb) with base co
 
 1. Choose Inspect on any car selection panel. Drag to orbit, scroll to zoom, or use the arrows and minus/equals. Press 1 or 2 for individual doors, O for both and H for lights. C cycles through cabin, stereo and exterior. The stereo and climate controls are decorative.
 2. Each racer independently switches camera and headlights. Engine and effect sounds are mixed in stereo by viewport position. M mutes the entire mix.
+3. Motor pitch tracks speed. A second layer uses forward acceleration plus an estimate of the effort needed to maintain speed. Wind builds through stacked boost. Overdrive adds a sustained turbine sound, strips add a descending chirp and takeoff has its own rising pulse.
+4. Deck rumble fades on takeoff. The mixer delays and filters each car’s exterior sound for a single reflection off the road, approximated as a plane midway between car and listener. The bounce disappears when its contact point is in a gap or beyond the road edge. This does not simulate building echoes or obstruction by scenery.
 3. The [artist notes](art/README.md) link all five Blender masters and describe the export process. For a still, try `cargo run --release -- --match-rear --car=Crossfire`.
 
 ## Development
@@ -73,7 +75,7 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 | Silent video | `--lineup`, `--tour` |
 | Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel`, `--swing-reel`, `--crossflow-reel`, `--breaker-reel`, `--ram-reel` (half speed) |
 
-Stills overwrite `target/preview.ppm`. Add `--lights-off` after a still option to check a scene without headlights. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz mono float samples to `target/motor.f32`. Treat `target/` as disposable build output.
+Stills overwrite `target/preview.ppm`. Add `--lights-off` after a still option to check a scene without headlights. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz interleaved stereo float samples to `target/stereo.f32` and a mono mix to `target/motor.f32`. Treat `target/` as disposable build output.
 
 The bundled Chakra Petch Bold Italic font uses the [SIL Open Font License](assets/OFL.txt).
 

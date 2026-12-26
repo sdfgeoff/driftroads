@@ -1,86 +1,281 @@
-// Phase-continuous twin oscillators, filtered wind noise and short transients.
-use crate::race::Car;
+//! Continuous engine voices and single-bounce deck reflections.
+//! Geometry is sampled on the game thread. The callback only interpolates
+//! controls, synthesizes the voices and reads the preallocated delays.
+use crate::race::{Car, Track};
 use sdl2::audio::{AudioCallback, AudioDevice, AudioSpecDesired};
 use std::f32::consts::TAU;
+
 #[derive(Default)]
-struct Voice {
-    hz: f32,
+struct Smooth {
+    value: f32,
     target: f32,
-    volume: f32,
-    gain: f32,
-    phase: f32,
-    wind: f32,
-    noise: u32,
-    air: bool,
-    boost: bool,
-    hit: bool,
-    exploded: bool,
-    blast: f32,
-    burst: f32,
-    thud: f32,
-    rate: f32,
 }
-impl Voice {
-    fn update(&mut self, c: &Car, active: bool) {
-        let speed = c.v.length().min(90.);
-        self.target = 48. + speed * 1.55 + if c.air { 22. } else { 0. };
-        self.volume = if active && c.wait <= 0. {
-            0.35 + speed * 0.006
-        } else {
-            0.
-        };
-        if active {
-            if c.exploded && !self.exploded {
-                self.blast = 1.;
-            }
-            if c.air && !self.air || c.boosting() && !self.boost {
-                self.burst = 1.;
-            }
-            if self.air && !c.air || c.impact > 0. && !self.hit {
-                self.thud = 1.;
-            }
+impl Smooth {
+    fn step(&mut self, k: f32) -> f32 {
+        self.value += k * (self.target - self.value);
+        if self.value.abs() < 1e-12 {
+            self.value = 0.;
         }
-        if !active {
-            self.blast = 0.;
-        }
-        self.exploded = c.exploded;
-        self.air = c.air;
-        self.hit = c.impact > 0.;
-        self.boost = c.boosting();
-    }
-    fn sample(&mut self) -> f32 {
-        self.hz += (self.target - self.hz) * 0.0006;
-        self.gain += (self.volume - self.gain) * 0.002;
-        self.phase = (self.phase + self.hz / self.rate).fract();
-        let p = TAU * self.phase;
-        self.noise = self.noise.wrapping_mul(1664525).wrapping_add(1013904223);
-        self.wind += ((self.noise as i32 as f32 / 2147483648.) - self.wind) * 0.15;
-        self.burst *= 0.99989;
-        self.thud *= 0.9996;
-        self.blast *= 0.99987;
-        self.blast * (self.wind * 0.65 + 0.2 * (self.blast * 130.).sin())
-            + self.gain
-                * (0.072 * p.sin()
-                    + 0.032 * (2. * p).sin()
-                    + 0.011 * (5. * p).sin()
-                    + self.wind * (self.gain * 0.14 + self.burst * 0.6)
-                    + self.thud * (self.wind * 0.5 + 0.25 * (self.thud * 65.).sin()))
+        self.value
     }
 }
 
+#[derive(Default)]
+struct Voice {
+    speed: Smooth,
+    load: Smooth,
+    burner: Smooth,
+    deck: Smooth,
+    gain: Smooth,
+    shaft: f32,
+    turbine: f32,
+    jump_phase: f32,
+    strip_phase: f32,
+    noise: u32,
+    low: f32,
+    mid: f32,
+    air_noise: f32,
+    air: bool,
+    hit: bool,
+    exploded: bool,
+    strip: bool,
+    running: bool,
+    jump: f32,
+    surge: f32,
+    thud: f32,
+    blast: f32,
+}
+impl Voice {
+    fn update(&mut self, c: &Car, road: bool, active: bool) {
+        let running = active && c.wait <= 0. && c.finish_age() < crate::race::COAST;
+        let speed = c.speed() / 3.6;
+        self.gain.target = running as u8 as f32;
+        self.speed.target = (speed / 100.).min(1.6);
+        // Positive longitudinal acceleration measures applied force per mass.
+        // Estimate the holding effort at steady speed from drag.
+        self.load.target = if running && !c.air && !c.braking && c.finish.is_none() {
+            (c.drive_accel / 75. + 0.32 * self.speed.target.powi(2)).min(1.)
+        } else {
+            0.
+        };
+        self.deck.target = (road && !c.air && running) as u8 as f32;
+        self.burner.target = if !running || !c.boosting() {
+            0.
+        } else if c.stacked() {
+            1.3
+        } else {
+            1.
+        };
+        if running && self.running {
+            if c.air && !self.air {
+                self.jump = 1.;
+            }
+            if c.strip_boost > 0. && !self.strip {
+                self.surge = 1.;
+            }
+            if (!c.air && self.air) || (c.impact > 0. && !self.hit) {
+                self.thud = 1.;
+            }
+        }
+        if active && c.exploded && !self.exploded {
+            self.blast = 1.;
+        }
+        self.running = running;
+        self.air = c.air;
+        self.strip = c.strip_boost > 0.;
+        self.hit = c.impact > 0.;
+        self.exploded = c.exploded;
+    }
+
+    // Return the exterior sound and the listener's own wind separately.
+    fn sample(&mut self, dt: f32) -> (f32, f32) {
+        let speed = self.speed.step(95. * dt);
+        let load = self.load.step(42. * dt);
+        let burner = self.burner.step(33. * dt);
+        let deck = self.deck.step(150. * dt);
+        let gain = self.gain.step(95. * dt);
+        self.noise = self.noise.wrapping_mul(1664525).wrapping_add(1013904223);
+        let white = self.noise as i32 as f32 / 2147483648.;
+        self.low += (white - self.low) * 0.016;
+        self.mid += (white - self.mid) * 0.12;
+        self.air_noise += (white - self.air_noise) * (0.14 + 0.25 * speed);
+        let hiss = self.air_noise - self.mid;
+        let rumble = self.mid - self.low;
+
+        self.shaft = (self.shaft + dt * (42. + 116. * speed)).fract();
+        self.turbine =
+            (self.turbine + dt * (205. + 275. * speed + 135. * load + 210. * burner)).fract();
+        let p = TAU * self.shaft;
+        let q = TAU * self.turbine;
+        let motor = (0.048 + 0.025 * speed) * p.sin() + 0.022 * (2. * p).sin();
+        let drive =
+            load * (0.044 * (3. * p + 0.55 * q.sin()).sin() + 0.025 * q.sin() + 0.13 * rumble);
+        let jet = burner * (0.38 * rumble + 0.20 * hiss + 0.027 * (q + 0.6 * p.sin()).sin());
+        let road = deck * speed * (0.59 * self.low + 0.13 * rumble);
+        let wind = speed * speed * (0.21 * self.air_noise + 0.38 * self.low);
+
+        self.jump_phase = (self.jump_phase + dt * (700. - 560. * self.jump)).fract();
+        self.strip_phase = (self.strip_phase + dt * (350. + 1000. * self.surge)).fract();
+        let pulse = self.jump * (0.12 * (TAU * self.jump_phase).sin() + 0.38 * hiss)
+            + self.surge * (0.078 * (TAU * self.strip_phase).sin() + 0.2 * rumble);
+        let impact = self.thud * (0.44 * rumble + 0.24 * (self.thud * 65.).sin());
+        let blast = self.blast * (self.mid * 0.71 + 0.26 * (self.blast * 130.).sin());
+        self.jump *= 1. - dt * 6.;
+        self.surge *= 1. - dt * 9.;
+        self.thud *= 1. - dt * 19.;
+        self.blast *= 1. - dt * 6.;
+        // Don't spend callback time on subnormal envelope tails.
+        for v in [
+            &mut self.blast,
+            &mut self.jump,
+            &mut self.surge,
+            &mut self.thud,
+        ] {
+            if *v < 1e-6 {
+                *v = 0.;
+            }
+        }
+        (
+            gain * (motor + drive + jet + road + pulse + impact) + blast,
+            gain * wind,
+        )
+    }
+}
+
+fn seat(id: usize, n: usize) -> f32 {
+    match (n, id) {
+        (1, _) | (3, 2) => 0.,
+        (_, 0 | 2) => -0.48,
+        _ => 0.48,
+    }
+}
+fn add(out: &mut [f32; 2], value: f32, pan: f32) {
+    out[0] += value * (1. - pan);
+    out[1] += value * (1. + pan);
+}
+
+// A direct path and a reflected path share one delay line per emitter.
+// Changing propagation distance provides Doppler shift for nearby passes.
+#[derive(Default)]
+struct Path {
+    gain: Smooth,
+    pan: Smooth,
+    delay: Smooth,
+}
+impl Path {
+    fn set(&mut self, gain: f32, pan: f32, samples: f32) {
+        if self.gain.value < 0.0001 {
+            self.delay.value = samples;
+            self.pan.value = pan;
+        }
+        self.gain.target = gain;
+        self.delay.target = samples;
+        self.pan.target = pan;
+    }
+    fn render(&mut self, out: &mut [f32; 2], buf: &[f32], head: usize, dt: f32) {
+        let gain = self.gain.step(110. * dt);
+        if gain < 0.0001 {
+            return;
+        }
+        let delay = self.delay.step(48. * dt);
+        let i = (head + buf.len() - delay as usize) % buf.len();
+        let j = if i == 0 { buf.len() - 1 } else { i - 1 };
+        add(
+            out,
+            gain * (buf[i] + delay.fract() * (buf[j] - buf[i])),
+            self.pan.step(70. * dt),
+        );
+    }
+}
+struct Source {
+    voice: Voice,
+    direct: Path,
+    echoes: [Path; 4],
+    dry: Vec<f32>,
+    filtered: Vec<f32>,
+    low: f32,
+}
+impl Source {
+    fn paths(&mut self, c: &Car, id: usize, listeners: &[Car], t: &Track, rate: f32) {
+        let n = listeners.len();
+        if id < n {
+            self.direct.set(1., seat(id, n), 0.);
+        }
+        for (i, ear) in listeners.iter().enumerate() {
+            let delta = c.p - ear.p;
+            let local = ear.road.rot.conjugate() * delta;
+            let d = delta.length();
+            let pan = (local.x / (3. + 0.26 * local.z.abs())).tanh() * 0.78;
+            let level = (1. - d / 40.).max(0.).powi(2);
+            if id >= n {
+                self.direct.set(0.8 * level, pan, d.min(40.) * rate / 343.);
+            }
+            // Mirror the source in the deck plane at the midpoint. Reject
+            // missing road and separate branches of overlapping tracks.
+            let s = (c.distance + ear.distance) * 0.5;
+            let road = t.at(s);
+            let a = road.local(c.p);
+            let b = road.local(ear.p);
+            let h = a.y + 0.75;
+            let k = b.y + 1.15;
+            let u = h / (h + k).max(0.01);
+            let x = a.x + (b.x - a.x) * u;
+            let visible = ear.wait <= 0.
+                && h > 0.
+                && k > 0.
+                && x.abs() <= t.width
+                && (c.distance - ear.distance).abs() < 45.
+                && t.gap(s + a.z + (b.z - a.z) * u).is_none();
+            let length = ((a.x - b.x).powi(2) + (a.z - b.z).powi(2) + (h + k).powi(2)).sqrt();
+            let send = if i == id {
+                0.48
+            } else if n == 1 {
+                0.36
+            } else {
+                0.23
+            };
+            let gain = if visible {
+                send * level * (1.9 / length.max(1.9)).sqrt()
+            } else {
+                0.
+            };
+            self.echoes[i].set(
+                gain,
+                (seat(i, n) + pan * if n == 1 { 1. } else { 0.38 }).clamp(-0.95, 0.95),
+                length.min(44.) * rate / 343.,
+            );
+        }
+    }
+}
 pub struct Motor {
-    voices: [Voice; 4],
+    sources: [Source; 4],
+    count: usize,
     players: usize,
+    head: usize,
+    rate: f32,
+    active: bool,
 }
 impl Motor {
     fn new(rate: f32) -> Self {
+        let size = (rate * 0.14) as usize;
         Self {
-            voices: std::array::from_fn(|i| Voice {
-                rate,
-                noise: i as u32 * 173,
-                ..Default::default()
+            sources: std::array::from_fn(|i| Source {
+                voice: Voice {
+                    noise: 173 * i as u32 + 1,
+                    shaft: 0.17 * i as f32,
+                    ..Default::default()
+                },
+                direct: Path::default(),
+                echoes: Default::default(),
+                dry: vec![0.; size],
+                filtered: vec![0.; size],
+                low: 0.,
             }),
+            count: 0,
             players: 0,
+            head: 0,
+            rate,
+            active: false,
         }
     }
     pub fn offline() -> Self {
@@ -100,34 +295,61 @@ impl Motor {
         dev.resume();
         Some(dev)
     }
-    pub fn update(&mut self, cars: &[Car], active: bool) {
-        self.players = cars.len();
-        for (i, (voice, c)) in self.voices.iter_mut().zip(cars).enumerate() {
-            voice.update(c, active && c.finish_age() < crate::race::COAST);
-            // Slight pitch differences keep identical starts from phase locking.
-            voice.target *= 1. + i as f32 * 0.027;
+    pub fn update(&mut self, cars: &[Car], players: usize, t: &Track, active: bool) {
+        if !active {
+            if self.active {
+                for s in &mut self.sources {
+                    s.dry.fill(0.);
+                    s.filtered.fill(0.);
+                    s.low = 0.;
+                    s.voice = Voice {
+                        noise: s.voice.noise,
+                        shaft: s.voice.shaft,
+                        ..Default::default()
+                    };
+                    s.direct = Path::default();
+                    s.echoes = Default::default();
+                }
+            }
+            self.active = false;
+            return;
+        }
+        self.active = true;
+        self.players = players;
+        self.count = cars.len();
+        for (id, (source, c)) in self.sources.iter_mut().zip(cars).enumerate() {
+            source.voice.update(c, t.gap(c.distance).is_none(), active);
+            source.paths(c, id, &cars[..players], t, self.rate);
         }
     }
-    fn mix(&mut self) -> [f32; 2] {
+    pub fn mix(&mut self) -> [f32; 2] {
+        if !self.active {
+            return [0.; 2];
+        }
+        let dt = 1. / self.rate;
         let mut out = [0.; 2];
-        for (i, voice) in self.voices[..self.players].iter_mut().enumerate() {
-            let sample = voice.sample();
-            let pan = match (self.players, i) {
-                (1, _) | (3, 2) => 0.,
-                (_, 0 | 2) => -0.48,
-                _ => 0.48,
-            };
-            out[0] += sample * (1. - pan);
-            out[1] += sample * (1. + pan);
+        for (id, s) in self.sources[..self.count].iter_mut().enumerate() {
+            let (sound, wind) = s.voice.sample(dt);
+            s.low += 0.32 * (sound - s.low);
+            if s.low.abs() < 1e-12 {
+                s.low = 0.;
+            }
+            s.dry[self.head] = sound;
+            s.filtered[self.head] = s.low;
+            if id < self.players {
+                add(&mut out, wind, seat(id, self.players));
+            }
+            s.direct.render(&mut out, &s.dry, self.head, dt);
+            for path in &mut s.echoes[..self.players] {
+                path.render(&mut out, &s.filtered, self.head, dt);
+            }
         }
-        let gain = [0., 1., 0.67, 0.55, 0.47][self.players];
-        out.map(|s| (s * gain).clamp(-1., 1.))
-    }
-    pub fn mono(&mut self, out: &mut [f32]) {
-        for sample in out {
-            let [l, r] = self.mix();
-            *sample = (l + r) * 0.5;
-        }
+        self.head = (self.head + 1) % self.sources[0].dry.len();
+        let gain = [0., 1., 0.74, 0.58, 0.49][self.players];
+        out.map(|x| {
+            let y = x * gain;
+            0.35 * y / (1. + y * y).sqrt()
+        })
     }
 }
 impl AudioCallback for Motor {
@@ -148,7 +370,7 @@ fn every_seat_can_be_heard_independently() {
             }
             cars[id].wait = 0.;
             let mut mixer = Motor::offline();
-            mixer.update(&cars[..n], true);
+            mixer.update(&cars[..n], n, &crate::TRACKS[0], true);
             let mut samples = [0.; 4096];
             mixer.callback(&mut samples);
             let [l, r] = samples
@@ -162,4 +384,77 @@ fn every_seat_can_be_heard_independently() {
             }
         }
     }
+}
+
+#[test]
+fn deck_echo_tracks_height_and_disappears_over_gaps() {
+    let t = &crate::TRACKS[0];
+    let mut cars = crate::grid(1, [0; 4]);
+    let mut m = Motor::offline();
+    cars[0].place(t, 30., 0.);
+    cars[1].place(t, 34., 3.);
+    m.update(&cars, 1, t, true);
+    let echo = &m.sources[0].echoes[0];
+    assert!((echo.delay.target - 1.9 * 48000. / 343.).abs() < 0.1);
+    assert!(m.sources[1].direct.pan.target > 0. && m.sources[1].echoes[0].gain.target > 0.);
+    cars[0].p.y += 2.;
+    cars[0].air = true;
+    m.update(&cars, 1, t, true);
+    assert!(m.sources[0].echoes[0].delay.target > 800.);
+    assert_eq!(m.sources[0].voice.deck.target, 0.);
+    let (start, end) = t.gaps[0];
+    for c in &mut cars {
+        c.place(t, (start + end) * 0.5, 0.);
+    }
+    m.update(&cars, 1, t, true);
+    assert!(m.sources[..2].iter().all(|s| s.echoes[0].gain.target == 0.));
+    assert!(m.sources[1].direct.gain.target > 0.);
+}
+
+#[test]
+fn passing_rival_changes_side_and_fades_with_distance() {
+    let t = &crate::TRACKS[0];
+    let mut cars = crate::grid(1, [0; 4]);
+    cars[0].place(t, 50., 0.);
+    cars[0].wait = 1.;
+    for x in [-4., 4.] {
+        cars[1].place(t, 50., x);
+        let mut m = Motor::offline();
+        m.update(&cars, 1, t, true);
+        let mut channels = [0.; 2];
+        for _ in 0..4800 {
+            let [l, r] = m.mix();
+            channels[0] += l * l;
+            channels[1] += r * r;
+        }
+        assert!(channels[(x > 0.) as usize] > channels[(x < 0.) as usize] * 3.);
+        cars[1].place(t, 95., x);
+        m.update(&cars, 1, t, true);
+        assert_eq!(m.sources[1].direct.gain.target, 0.);
+        m.update(&cars, 1, t, false);
+        assert_eq!(m.mix(), [0.; 2]);
+    }
+}
+
+#[test]
+fn under_power_and_coasting_have_different_timbres_at_equal_speed() {
+    let t = &crate::TRACKS[0];
+    let mut cars = crate::grid(2, [0; 4]);
+    for c in &mut cars {
+        c.v.z = 60.;
+    }
+    cars[0].drive_accel = 48.;
+    let mut m = Motor::offline();
+    m.update(&cars, 2, t, true);
+    let a = &m.sources[0].voice;
+    let b = &m.sources[1].voice;
+    assert_eq!(a.speed.target, b.speed.target);
+    assert!(a.load.target > b.load.target);
+    cars[0].air = true;
+    cars[1].overdrive = 1.;
+    m.update(&cars, 2, t, true);
+    assert_eq!(m.sources[0].voice.jump, 1.);
+    assert_eq!(m.sources[0].voice.load.target, 0.);
+    assert_eq!(m.sources[1].voice.jump, 0.);
+    assert_eq!(m.sources[1].voice.burner.target, 1.);
 }

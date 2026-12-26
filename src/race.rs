@@ -146,6 +146,7 @@ pub struct Car {
     pub air: bool,
     pub trail: VecDeque<TrailPoint>,
     pub thrust: f32,
+    pub drive_accel: f32,
     slip: f32,
     pub falls: u32,
     held: bool,
@@ -437,6 +438,7 @@ impl Car {
     }
 
     fn step(&mut self, t: &Track, k: Input) {
+        self.drive_accel = 0.;
         self.elapsed += DT;
         if self.wait > 0. {
             self.wait -= DT;
@@ -550,6 +552,7 @@ impl Car {
                         self.chassis.acceleration
                     } * DT,
                 );
+            self.drive_accel = ((next - magnitude) / DT).max(0.);
             let velocity_heading = local.x.atan2(local.z);
             let delta = self.yaw - velocity_heading;
             // With the pads sliding, align the body to the velocity before

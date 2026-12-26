@@ -305,7 +305,9 @@ fn main() -> Result<(), String> {
         }
         if let Some(m) = motor.as_mut() {
             m.lock().update(
-                &game.cars[..game.players],
+                &game.cars,
+                game.players,
+                &TRACKS[game.level],
                 !muted && !game.menu && !game.paused && !game.finished && game.time >= 0.,
             );
         }
