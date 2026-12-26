@@ -40,6 +40,7 @@ impl Capture {
             "--tour" => Mode::Tour,
             "--lineup" => Mode::Lineup,
             "--reel" => Mode::Reel,
+            "--edge-reel" => Mode::Race("BARRICADE"),
             "--ram-reel" => Mode::Ram,
             "--finish-reel" => Mode::Finish,
             "--swing-reel" => Mode::Race("SWING SHIFT"),
@@ -289,6 +290,20 @@ impl Capture {
                             k.steer = -0.87;
                         }
                     }
+                    if matches!(self.mode, Mode::Race("BARRICADE")) {
+                        k = Input {
+                            gas: true,
+                            overdrive: (1.2..1.4).contains(&game.time),
+                            steer: if (1.3..1.65).contains(&game.time) {
+                                1.
+                            } else if (1.95..2.35).contains(&game.time) {
+                                -1.
+                            } else {
+                                0.
+                            },
+                            ..Default::default()
+                        };
+                    }
                     let k2 = game.cars[1].ai(t);
                     tick(&mut game.cars, t, [k, k2]);
                     game.finished = results_ready(&game.cars);
@@ -351,6 +366,7 @@ impl Capture {
             }
             return Ok(match self.mode {
                 Mode::Ram => self.frame >= 100,
+                Mode::Race("BARRICADE") => self.frame >= 225,
                 Mode::Finish | Mode::Race(_) => self.result_frames >= 60 || self.frame >= 2400,
                 _ => self.frame >= 600,
             });

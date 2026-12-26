@@ -93,7 +93,7 @@ impl Render {
             let view = projection * Mat4::look_at_rh(origin, origin + dir, up);
             self.programs.flat.matrix(g, view);
             let pass = lod::View::new(view, SIZE);
-            self.course.draw(g, self.stream, &pass, false);
+            self.course.draw(g, self.stream, &pass, false, None);
             self.programs.probe.matrix(g, view);
             for (id, car) in cars.iter().enumerate() {
                 if id == local {

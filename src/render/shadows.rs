@@ -188,7 +188,7 @@ impl Render {
         let pass = lod::View::light(m, h, spot);
         g.viewport(x, y, h, h);
         self.programs.world_depth.matrix(g, m);
-        let triangles = self.course.draw(g, self.stream, &pass, true);
+        let triangles = self.course.draw(g, self.stream, &pass, true, None);
         self.programs.car_depth.matrix(g, m);
         for (n, c) in cars.iter().enumerate() {
             if spot.is_some_and(|l| n == l.owner) {

@@ -51,8 +51,8 @@ fn miss() {
     for _ in 0..6 {
         c.step(t, Input::default());
     }
-    assert!(c.wait > 0.);
-    while c.wait > 0. {
+    assert!(c.air && c.wait == 0.);
+    while c.air {
         c.step(&TRACKS[0], Input::default())
     }
     assert_eq!(c.distance, t.gaps[0].1 + 4.);
@@ -89,7 +89,7 @@ fn falls_below_the_road_before_reset() {
     for _ in 0..60 {
         c.step(&TRACKS[0], Input::default());
     }
-    assert!(c.wait > 0. && c.p.y < -3. && c.bank.abs() > 1.);
+    assert!(c.air && c.p.y < -3. && c.pitch > 0. && c.trail.len() == 60);
 }
 #[test]
 fn late_launch_never_triggers_overdrive() {
@@ -109,7 +109,7 @@ fn late_launch_never_triggers_overdrive() {
         }
         assert!(!c.boosting());
         assert_eq!(c.charge, 4.);
-        assert_eq!(c.wait > 0., !success);
+        assert_eq!(c.air, !success);
     }
 }
 
@@ -492,7 +492,7 @@ fn selected_chassis_controls_speed_and_overdrive_through_respawn() {
         }
         assert!((c.speed() / 3.6 - 24.).abs() < 0.01);
         assert!(!c.boosting());
-        c.fall(10., 0.);
+        c.place(t, 10., t.width + 5.);
         for _ in 0..200 {
             c.step(t, Input::default());
         }
@@ -572,19 +572,58 @@ fn can_launch_after_the_centre_passes_the_lip() {
 }
 
 #[test]
-fn tumbles_follow_the_edge_and_vary_on_repeat() {
+fn off_road_flight_keeps_velocity_steering_and_trails_until_timeout() {
     let t = &TRACKS[0];
-    let tumble = |side: f32, falls| {
-        let mut c = Car::new(side * (t.width + 1.5));
-        c.v.z = 60.;
-        c.falls = falls;
+    let mut c = Car::new(t.width + 3.);
+    c.v.z = 60.;
+    c.overdrive = 0.8;
+    c.step(t, Input::default());
+    let takeoff = c.v;
+    for i in 2..192 {
+        c.step(
+            t,
+            Input {
+                steer: 1.,
+                ..Default::default()
+            },
+        );
+        assert!(c.air && !c.jumped && c.wait == 0. && c.falls == 0);
+        assert_eq!(c.v.z, takeoff.z);
+        assert_eq!(c.v.x, takeoff.x);
+        assert!(!c.trail.is_empty());
+        if i == 40 {
+            assert!(c.overdrive > 0. && c.yaw > 0.5 && c.thrust > 0.);
+        }
+    }
+    c.step(t, Input::default());
+    assert_eq!(c.falls, 1);
+    assert!(!c.air && c.v == Vec3::ZERO && c.trail.is_empty());
+}
+#[test]
+fn catching_the_edge_cancels_the_timer() {
+    let t = &TRACKS[0];
+    let mut c = Car::new(t.width + 1.6);
+    c.v = vec3(-8., 0., 60.);
+    c.step(t, Input::default());
+    assert!(c.air);
+    for _ in 0..200 {
         c.step(t, Input::default());
-        c.tumble
-    };
-    let right = tumble(1., 0);
-    assert!(right.z < 0. && tumble(-1., 0).z > 0.);
-    assert_ne!(right, tumble(1., 1));
-    assert_eq!(right, tumble(1., 0));
+    }
+    assert!(!c.air && c.airtime == 0. && c.falls == 0);
+}
+#[test]
+fn crossing_below_the_finish_does_not_win() {
+    let t = &TRACKS[0];
+    let mut c = Car::new(0.);
+    c.place(t, t.end() - 2., 0.);
+    c.air = true;
+    c.launch_up = c.road.up();
+    c.p -= c.launch_up * 3.;
+    c.v = c.road.forward() * 60.;
+    for _ in 0..10 {
+        tick(std::slice::from_mut(&mut c), t, [Input::default()]);
+    }
+    assert!(c.distance > t.end() && c.finish.is_none() && c.air);
 }
 
 #[test]
@@ -635,8 +674,8 @@ fn short_runups_restart_beyond_the_gap_without_spending_boost() {
             c.place(t, start - 5., t.width + 2.);
             c.charge = 0.;
             c.step(t, Input::default());
-            assert!(c.wait > 0.);
-            while c.wait > 0. {
+            assert!(c.air && c.wait == 0.);
+            while c.air {
                 c.step(t, Input::default());
             }
             assert_eq!(c.distance, end + 4., "{} {}", t.name, start);

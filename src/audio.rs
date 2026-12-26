@@ -44,6 +44,10 @@ struct Voice {
     surge: f32,
     thud: f32,
     blast: f32,
+    crack: f32,
+    boom_phase: f32,
+    debris: f32,
+    falls: u32,
 }
 impl Voice {
     fn update(&mut self, c: &Car, road: bool, active: bool) {
@@ -67,19 +71,23 @@ impl Voice {
             1.
         };
         if running && self.running {
-            if c.air && !self.air {
+            if c.jumped && !self.air {
                 self.jump = 1.;
             }
             if c.strip_boost > 0. && !self.strip {
                 self.surge = 1.;
             }
-            if (!c.air && self.air) || (c.impact > 0. && !self.hit) {
+            if (!c.air && self.air && c.falls == self.falls) || (c.impact > 0. && !self.hit) {
                 self.thud = 1.;
             }
         }
         if active && c.exploded && !self.exploded {
             self.blast = 1.;
+            self.crack = 1.;
+            self.debris = 1.;
+            self.boom_phase = 0.;
         }
+        self.falls = c.falls;
         self.running = running;
         self.air = c.air;
         self.strip = c.strip_boost > 0.;
@@ -119,13 +127,25 @@ impl Voice {
         let pulse = self.jump * (0.12 * (TAU * self.jump_phase).sin() + 0.38 * hiss)
             + self.surge * (0.078 * (TAU * self.strip_phase).sin() + 0.2 * rumble);
         let impact = self.thud * (0.44 * rumble + 0.24 * (self.thud * 65.).sin());
-        let blast = self.blast * (self.mid * 0.71 + 0.26 * (self.blast * 130.).sin());
+        // A sharp transient, a falling pressure pulse and a longer noisy tail.
+        let mut blast = 0.;
+        if self.debris > 0. {
+            self.boom_phase = (self.boom_phase + dt * (41. + 104. * self.blast.powi(3))).fract();
+            let phase = TAU * self.boom_phase;
+            blast = self.crack * (white * 0.65 + rumble * 1.4)
+                + self.blast * (0.51 * phase.sin() + 0.19 * (phase * 2.04).sin() + 1.2 * rumble)
+                + self.debris * (2.2 * self.low + 0.14 * hiss);
+        }
+        self.crack *= 1. - dt * 39.;
+        self.debris *= 1. - dt * 3.7;
         self.jump *= 1. - dt * 6.;
         self.surge *= 1. - dt * 9.;
         self.thud *= 1. - dt * 19.;
-        self.blast *= 1. - dt * 6.;
+        self.blast *= 1. - dt * 5.2;
         // Don't spend callback time on subnormal envelope tails.
         for v in [
+            &mut self.crack,
+            &mut self.debris,
             &mut self.blast,
             &mut self.jump,
             &mut self.surge,
@@ -451,10 +471,48 @@ fn under_power_and_coasting_have_different_timbres_at_equal_speed() {
     assert_eq!(a.speed.target, b.speed.target);
     assert!(a.load.target > b.load.target);
     cars[0].air = true;
+    cars[0].jumped = true;
     cars[1].overdrive = 1.;
     m.update(&cars, 2, t, true);
     assert_eq!(m.sources[0].voice.jump, 1.);
     assert_eq!(m.sources[0].voice.load.target, 0.);
     assert_eq!(m.sources[1].voice.jump, 0.);
     assert_eq!(m.sources[1].voice.burner.target, 1.);
+}
+
+#[test]
+fn leaving_the_edge_keeps_audio_without_firing_jump_or_blast() {
+    let t = &crate::TRACKS[0];
+    let mut c = Car::new(t.width + 3.);
+    c.v.z = 60.;
+    let mut m = Motor::offline();
+    m.update(std::slice::from_ref(&c), 1, t, true);
+    m.callback(&mut [0.; 4096]);
+    for _ in 0..120 {
+        crate::race::tick(std::slice::from_mut(&mut c), t, [Default::default()]);
+        m.update(std::slice::from_ref(&c), 1, t, true);
+        let v = &m.sources[0].voice;
+        assert!(c.air && v.running && v.jump == 0. && v.blast == 0.);
+        let power: f32 = (0..400).map(|_| m.mix()[0].powi(2)).sum();
+        assert!(power > 0.001);
+    }
+}
+
+#[test]
+fn barrier_blast_has_an_attack_and_tail_while_motor_is_off() {
+    let t = &crate::TRACKS[6];
+    let (at, x) = t.blocks[0];
+    let mut c = Car::new(x);
+    c.place(t, at - 3., x);
+    c.v = c.road.forward() * 60.;
+    let mut m = Motor::offline();
+    crate::race::tick(std::slice::from_mut(&mut c), t, [Default::default()]);
+    assert!(c.exploded);
+    let mut energy = [0.; 15];
+    for e in &mut energy {
+        m.update(std::slice::from_ref(&c), 1, t, true);
+        assert!(!m.sources[0].voice.running);
+        *e = (0..4800).map(|_| m.mix()[0].powi(2)).sum::<f32>();
+    }
+    assert!(energy[0] > energy[3] && energy[3] > 0.01 && energy[14] < 0.001);
 }

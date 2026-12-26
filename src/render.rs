@@ -292,13 +292,13 @@ impl Render {
         }
         let c = &cars[id];
         let rush = (c.speed() / 306.).clamp(0., 1.);
-        let drop = (-c.height()).clamp(0., 22.);
+        let drop = (-c.height()).clamp(0., 5.);
         let local_up = c.road.up();
         let view_rotation =
             c.road.rot * Quat::from_rotation_y(if c.wait > 0. { 0. } else { c.camera_yaw });
         let forward = view_rotation * Vec3::Z;
         let right = view_rotation * Vec3::X;
-        let ground = c.p - local_up * c.height();
+        let ground = c.p - local_up * c.height().max(-5.);
         let mut eye = ground
             + right * c.impact * (c.distance * 4.).sin()
             + local_up * (4.7 - rush * 1.38 + c.height().max(0.) * 0.55 + drop * 0.15)
@@ -322,7 +322,7 @@ impl Render {
         if let Some(shot) = self.reference {
             (eye, target, up, fov) = shot.camera(c);
         }
-        let follow = (drop / 5.).min(1.);
+        let follow = if cabin { 0. } else { drop / 5. };
         target = target.lerp(c.p + local_up * 0.8, follow);
         if !menu && !cabin && c.finish_age() > 0.35 {
             // Rotate around the slowing car, then frame the whole arrival area.
@@ -412,7 +412,14 @@ impl Render {
 
         unsafe {
             self.programs.batch(&self.gl, Batch::World, matrix);
-            self.course.draw(&self.gl, self.stream, &pass, false);
+            self.course.draw(
+                &self.gl,
+                self.stream,
+                &pass,
+                false,
+                c.air
+                    .then(|| (eye.lerp(c.p, 0.5), eye.distance(c.p) * 0.5 + 3.)),
+            );
         }
         self.timings.begin(&self.gl, "Cars");
         unsafe {

@@ -22,7 +22,7 @@ Single-player races accept either of the first two keyboard layouts.
 3. Press P to pause. Restart is available while paused. Escape returns to the menu. After every car crosses the line the shared results screen offers R for a rematch and N for the next course.
 4. Steering changes your heading. Releasing the keys holds that heading. The chase camera turns with the car. In the air you can rotate the body but momentum carries you along the launch trajectory until touchdown.
 
-Cars automatically accelerate to cruising speed. Read the road edges to judge the takeoff point. Aim before takeoff. Contact with another car can still knock you off course. Missing a gap costs 1.6 seconds plus acceleration from a standstill on the far side. The first across the white gate wins. Each finish time locks at the gate. Cars coast into separate lanes with contact disabled as their trails fade. Results appear 2.85 seconds after the last crossing.
+Cars automatically accelerate to cruising speed. Read the road edges to judge the takeoff point. Aim before takeoff. Contact with another car can still knock you off course. After 1.6 seconds without road contact, including jump time, the car respawns from a standstill. The first across the white gate wins. Each finish time locks at the gate. Cars coast into separate lanes with contact disabled as their trails fade. Results appear 2.85 seconds after the last crossing.
 
 ## Courses
 
@@ -73,7 +73,7 @@ With the SDL offscreen driver available, run `SDL_VIDEODRIVER=offscreen SDL_AUDI
 | Race | `--beam`, `--solo`, `--split`, `--mixed`, `--three`, `--four`, `--gap`, `--obstacle`, `--impact`, `--driver`, `--loop`, `--inverted`, `--climb` |
 | Staged finishes | `--waiting`, `--results`, `--finish-reel` (four-player video) |
 | Silent video | `--lineup`, `--tour` |
-| Video with separate audio | `--reel`, `--orbit-reel`, `--vertigo-reel`, `--swing-reel`, `--crossflow-reel`, `--breaker-reel`, `--ram-reel` (half speed) |
+| Video with separate audio | `--reel`, `--edge-reel` (fall and explosion), `--orbit-reel`, `--vertigo-reel`, `--swing-reel`, `--crossflow-reel`, `--breaker-reel`, `--ram-reel` (half speed) |
 
 Stills overwrite `target/preview.ppm`. Add `--lights-off` after a still option to check a scene without headlights. Video modes stream 960×540 bottom-up RGB24 frames at 30 fps to standard output. Race videos also write 48 kHz interleaved stereo float samples to `target/stereo.f32` and a mono mix to `target/motor.f32`. Treat `target/` as disposable build output.
 
@@ -92,4 +92,4 @@ For GPU pass timings run `cargo run --release -- --benchmark --passes`. OpenGL e
 
 Install the Rust target with `rustup target add wasm32-unknown-emscripten` and activate Emscripten 4.0.23. With the SDK environment loaded, run `bash web/build.sh` then `python3 -m http.server --directory target/site 8000`. Open http://localhost:8000 in a WebGL 2 browser. Use a keyboard or gamepad. GitHub Actions publishes the files in `target/site` to Pages on pushes to `main`.
 
-Hitting a barricade destroys the car on impact. After 1.6 seconds it respawns stationary beyond the barricade. Driving off a ledge sends the car tumbling. If the restart would leave too little road to reach cruise speed before the 11 m jump window, the car restarts 4 m beyond the gap. Recovery prefers the centre lane and looks for space beside passing traffic. Use `cargo run --release -- --impact` to capture a barrier collision.
+Hitting a barricade destroys the car on impact. After 1.6 seconds it respawns stationary beyond the barricade. Driving off a ledge keeps momentum, steering, engine audio and trails live. As with jumping, steering rotates the car without redirecting it. Catching the road from above within 12 cm of hover height clears the airborne timer. If the restart would leave too little road to reach cruise speed before the 11 m jump window, the car restarts 4 m beyond the gap. Recovery prefers the centre lane and looks for space beside passing traffic. Use `cargo run --release -- --impact` to capture a barrier collision.

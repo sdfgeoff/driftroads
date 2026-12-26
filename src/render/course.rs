@@ -7,6 +7,7 @@ const TRIM: usize = 1;
 const FINE: usize = 2;
 #[derive(Default)]
 struct Chunk {
+    tower: bool,
     center: Vec3,
     extent: Vec3,
     indices: [Vec<u32>; 3],
@@ -92,9 +93,10 @@ impl Course {
         stream: gl::VertexArray,
         pass: &lod::View,
         depth: bool,
+        keep_clear: Option<(Vec3, f32)>,
     ) -> usize {
         let mut indices = self.indices.borrow_mut();
-        collect(&self.chunks, pass, depth, &mut indices);
+        collect(&self.chunks, pass, depth, keep_clear, &mut indices);
         if indices.is_empty() {
             return 0;
         }
@@ -109,9 +111,24 @@ impl Course {
         indices.len() / 3
     }
 }
-fn collect(chunks: &[Chunk], pass: &lod::View, depth: bool, indices: &mut Vec<u32>) {
+fn collect(
+    chunks: &[Chunk],
+    pass: &lod::View,
+    depth: bool,
+    keep_clear: Option<(Vec3, f32)>,
+    indices: &mut Vec<u32>,
+) {
     indices.clear();
     for chunk in chunks {
+        // Decorative towers can intersect a car that flies beyond the road.
+        if chunk.tower
+            && keep_clear.is_some_and(|(center, radius)| {
+                let d = center - chunk.center;
+                d.distance_squared(d.clamp(-chunk.extent, chunk.extent)) < radius * radius
+            })
+        {
+            continue;
+        }
         if let Some(density) = pass.density(chunk.center, chunk.extent) {
             let level = if depth {
                 SOLID
@@ -507,6 +524,7 @@ impl Builder {
     }
     fn skyline(&mut self, t: &Track) {
         for tower in &t.towers {
+            self.current.tower = true;
             let p = *tower;
 
             let right = Vec3::X * 11.;
@@ -558,9 +576,9 @@ fn course_filters_geometry_by_pass_and_distance() {
     }
     let view = lod::View::new(Mat4::perspective_rh_gl(1., 1., 0.1, 400.), 128);
     let mut ids = vec![];
-    collect(&b.chunks, &view, false, &mut ids);
+    collect(&b.chunks, &view, false, None, &mut ids);
     assert_eq!(ids.len(), (3 + 2) * 6);
-    collect(&b.chunks, &view, true, &mut ids);
+    collect(&b.chunks, &view, true, None, &mut ids);
     assert_eq!(ids.len(), 2 * 6);
     assert!(ids.iter().all(|i| *i < 4 || (12..16).contains(i)));
 }

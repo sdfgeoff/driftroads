@@ -132,7 +132,8 @@ pub struct Car {
     pub elapsed: f32,
     pub bank: f32,
     pitch: f32,
-    tumble: Vec3,
+    airtime: f32,
+    pub jumped: bool,
     pub wait: f32,
     pub exploded: bool,
     pub overdrive: f32,
@@ -442,32 +443,8 @@ impl Car {
         self.elapsed += DT;
         if self.wait > 0. {
             self.wait -= DT;
-            if !self.exploded {
-                // Drag keeps the wreck in view below the lip.
-                self.v *= 1. - DT * 3.;
-                self.v -= Vec3::Y * 36. * DT;
-                self.p += self.v * DT;
-                self.pitch += DT * self.tumble.x;
-                self.yaw += DT * self.tumble.y;
-                self.bank += DT * self.tumble.z;
-                self.thrust = 0.;
-                self.trail.pop_back();
-            }
             if self.wait < DT * 0.5 {
-                let reset = self.reset;
-                let falls = self.falls;
-                let charge = self.charge;
-                let elapsed = self.elapsed;
-                *self = Self {
-                    chassis: self.chassis,
-                    ..Self::new(0.)
-                };
-                self.place(t, self.restart_distance(t, reset), 0.);
-                self.elapsed = elapsed;
-                self.falls = falls;
-                self.charge = charge;
-                self.boost_held = k.overdrive;
-                self.held = k.jump;
+                self.respawn(t, k, self.reset);
             }
             return;
         }
@@ -523,6 +500,7 @@ impl Car {
         if k.jump && !self.held && !self.air {
             self.launch_up = self.road.up();
             self.v += self.launch_up * 12.;
+            self.jumped = true;
             self.air = true;
         }
         self.held = k.jump;
@@ -568,6 +546,7 @@ impl Car {
             };
             self.v = self.road.rot * vec3(next * heading.sin(), 0., next * heading.cos());
         }
+        let previous_height = self.height();
         self.p += self.v * DT;
         self.distance = t.project(self.p, self.distance, 3.);
         let s = self.distance;
@@ -585,7 +564,7 @@ impl Car {
         self.road = next;
         let local = next.local(self.p);
         let barrier = t.blocks.iter().find(|&&(at, offset)| {
-            (s - at).abs() < 2.8 && (local.x - offset).abs() < 5. && local.y < 1.25
+            (s - at).abs() < 2.8 && (local.x - offset).abs() < 5. && (-1.5..1.25).contains(&local.y)
         });
         let moving = t.hazards.iter().find(|h| {
             if (s - h.at).abs() > 7. {
@@ -618,55 +597,55 @@ impl Car {
             self.trail.clear();
             return;
         }
-        if self.air && local.y > 15. {
-            self.fall(self.safe, 0.);
-            return;
-        }
-        if !self.air || local.y <= 0. {
-            if !self.supported(t, local.x) {
-                let gap = t.gap(s);
-                let side = if local.x.abs() > t.width {
-                    local.x.signum()
-                } else {
-                    0.
-                };
-                self.fall(gap.map_or(self.safe.max(0.), |end| end + 4.), side);
-            } else {
-                if self.air {
-                    self.grip = 0.;
-                }
-                self.air = false;
-                self.p = next.point(local.x, 0.);
-                self.v = self.v.reject_from_normalized(next.up());
-                if t.gap(s).is_none() {
-                    self.safe = s;
-                }
+        // A descending hull can catch the deck within hover clearance.
+        // Once below it, passing underneath must never snap the car back up.
+        let touching =
+            !self.air || (local.y <= 0. && previous_height >= -0.12 && local.y <= previous_height);
+        if touching && self.supported(t, local.x) {
+            if self.air {
+                self.grip = 0.;
+            }
+            self.air = false;
+            self.airtime = 0.;
+            self.jumped = false;
+            self.p = next.point(local.x, 0.);
+            self.v = self.v.reject_from_normalized(next.up());
+            if t.gap(s).is_none() {
+                self.safe = s;
+            }
+        } else {
+            if !self.air {
+                self.launch_up = next.up();
+                self.air = true;
+            }
+            self.airtime += DT;
+            if self.airtime >= RECOVERY - DT * 0.5 {
+                self.falls += 1;
+                self.respawn(t, k, self.safe.max(0.));
+                return;
             }
         }
-        if self.wait == 0. && self.p != old {
+        let pitch = if self.air {
+            (-self.v.dot(self.launch_up)).atan2(self.speed() / 3.6 + 12.)
+        } else {
+            0.
+        };
+        self.pitch += (pitch - self.pitch) * DT * 6.;
+        if self.p != old {
             self.emit(k);
         }
     }
-    fn fall(&mut self, reset: f32, side: f32) {
-        // Tip toward the unsupported edge. Vary each tumble reproducibly,
-        // without consuming shared random state across players or views.
-        let phase = self.distance * 0.37 + self.falls as f32 * 2.4 + self.wheel;
-        let v = self.road.rot.conjugate() * self.v;
-        let speed = (v.length() / 80.).min(1.);
-        let (a, b) = phase.sin_cos();
-        let roll = if side == 0. {
-            2.6 * a
-        } else {
-            -side * (2.9 + speed + 0.7 * b)
+    fn respawn(&mut self, t: &Track, k: Input, reset: f32) {
+        *self = Self {
+            chassis: self.chassis,
+            elapsed: self.elapsed,
+            falls: self.falls,
+            charge: self.charge,
+            boost_held: k.overdrive,
+            held: k.jump,
+            ..Self::new(0.)
         };
-        let pitch = if side == 0. {
-            v.z.signum() * (2.4 + speed + 1.3 * b)
-        } else {
-            1.8 * a
-        };
-        self.tumble = vec3(pitch, self.wheel * 1.8 + 1.6 * b + v.x * 0.02, roll);
-        self.recover(reset);
-        self.v = self.v * 0.63 - self.road.up() * 3.;
+        self.place(t, self.restart_distance(t, reset), 0.);
     }
     fn recover(&mut self, reset: f32) {
         self.wait = RECOVERY;
@@ -716,15 +695,20 @@ pub fn tick(cars: &mut [Car], t: &Track, keys: impl AsRef<[Input]>) {
         let previous = car.distance;
         let start_time = car.elapsed;
         let recovering = car.wait > 0.;
+        let falls = car.falls;
         car.step(t, input);
-        if car.distance >= t.end() && car.wait <= 0. {
+        if car.distance >= t.end()
+            && car.wait <= 0.
+            && car.height() >= -0.12
+            && car.supported(t, car.road.local(car.p).x)
+        {
             let fraction =
                 ((t.end() - previous) / (car.distance - previous).max(0.0001)).clamp(0., 1.);
             car.finish = Some(start_time + fraction * DT);
             begin_runout(cars, id, t);
             continue;
         }
-        if recovering && car.wait == 0. {
+        if (recovering || falls != car.falls) && car.wait == 0. {
             // Leave space for another driver on the landing, including one
             // arriving at speed or recovering on this same tick.
             let frame = car.road;
